@@ -4,15 +4,12 @@ allowBuilds:
   esbuild: false
   msw: true
   nx: true
-#   - 2026-11-26: fast-track msw@3.0.8, viem@2.58.7 (all checks pass).
 minimumReleaseAgeExclude:
   - '@bigmi/*'
   - '@lifi/*'
-  - msw@3.0.8
-  - viem@2.58.7
 overrides:
   axios: ^1.21.1
-  ws@<=8.23.0: 8.23.0
+  ws@<=8.23.1: 8.23.1
   # @lifi/data-types 8.0.0 pins @lifi/types 19.0.0 exactly. Keep one copy with
   # the range that @lifi/sdk asks for.
   '@lifi/data-types>@lifi/types': ^19.1.0
