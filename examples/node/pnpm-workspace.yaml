@@ -1,6 +1,6 @@
 overrides:
   axios: ^1.21.1
-  ws@<=8.23.0: 8.23.0
+  ws@<=8.23.1: 8.23.1
   # @lifi/data-types 8.0.0 pins @lifi/types 19.0.0 exactly, and @lifi/sdk 4.13.0
   # asks for ^19.1.0. Keep one copy with the range that the published @lifi/sdk
   # asks for. Move this range with it, and remove it when @lifi/data-types

@@ -10,9 +10,9 @@
   "dependencies": {
     "@lifi/data-types": "^8.0.0",
     "@lifi/sdk": "^4.13.0",
-    "@lifi/sdk-provider-ethereum": "^4.3.0",
+    "@lifi/sdk-provider-ethereum": "^4.3.1",
     "dotenv": "^18.0.10",
-    "viem": "^2.58.0"
+    "viem": "^2.58.8"
   },
   "scripts": {
     "example:swap": "tsx examples/swap.ts",
@@ -24,9 +24,9 @@
     "example:yearn": "tsx examples/yearnDeposit.ts"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   },
-  "packageManager": "pnpm@12.21.0+sha512.66fd8278ee28935ce951792d34367ff3af5c432a2756445823029533835b8da529bbe0be5130afd56ed0713fb8789e47bad82d93bd5ae2fe54b15562d6276ef0"
+  "packageManager": "pnpm@12.25.1+sha512.a6c677d7034d3d79af136f33db33cd6d4133d73fa565a06bd64a8f096d2537dd87a08d68e18ff377771ff51c18e2ec31be03b44670eb19e241890eae3aed016a"
 }
