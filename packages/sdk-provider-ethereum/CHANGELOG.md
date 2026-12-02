@@ -1,5 +1,13 @@
 # @lifi/sdk-provider-ethereum
 
+## 4.3.2
+
+### Patch Changes
+
+- [#565](https://github.com/lifinance/sdk/pull/565) [`dfc5b88`](https://github.com/lifinance/sdk/commit/dfc5b88230a254f9816138b77ea49549809ff6e5) Thanks [@chybisov](https://github.com/chybisov)! - Update `viem` to 2.58.8.
+- Updated dependencies [[`09fa8a3`](https://github.com/lifinance/sdk/commit/09fa8a35f30fe67f136cd6d6c7bd32c23f1b8c1f)]:
+  - @lifi/sdk@4.14.0
+
 ## 4.3.1
 
 ### Patch Changes
