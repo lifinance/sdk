@@ -1,5 +1,26 @@
 # @lifi/sdk-provider-sui
 
+## 4.3.0
+
+### Minor Changes
+
+- [#566](https://github.com/lifinance/sdk/pull/566) [`75dc427`](https://github.com/lifinance/sdk/commit/75dc4270634444d58ff992599850193710607232) Thanks [@chybisov](https://github.com/chybisov)! - Move to `@mysten/sui` 3. If you give the provider your own Sui client or signer, upgrade `@mysten/sui` to 3 too, so that both use the same copy.
+
+- [#566](https://github.com/lifinance/sdk/pull/566) [`75dc427`](https://github.com/lifinance/sdk/commit/75dc4270634444d58ff992599850193710607232) Thanks [@chybisov](https://github.com/chybisov)! - A resumed Sui transaction now verifies its stored signature on a node. zkLogin signatures (for example Slush social login) and address-alias signatures now pass, so the SDK can send the stored transaction again after a page reload.
+
+### Patch Changes
+
+- Updated dependencies [[`09fa8a3`](https://github.com/lifinance/sdk/commit/09fa8a35f30fe67f136cd6d6c7bd32c23f1b8c1f)]:
+  - @lifi/sdk@4.14.0
+
+## 4.2.12
+
+### Patch Changes
+
+- [#539](https://github.com/lifinance/sdk/pull/539) [`b80e5f4`](https://github.com/lifinance/sdk/commit/b80e5f49941190812935644c55d5c9c075bac354) Thanks [@chybisov](https://github.com/chybisov)! - Bump runtime dependencies: @lifi/types to 18.16.0, bitcoinjs-lib to 7.0.5, viem to 2.57.17, @solana/kit to 8.6.0, @stellar/stellar-sdk to 17.4.0, @mysten/sui to 2.39.1.
+- Updated dependencies [[`aa5d2ff`](https://github.com/lifinance/sdk/commit/aa5d2ffe2acccc7c7e17eac09562f491eb9cc0ac), [`b80e5f4`](https://github.com/lifinance/sdk/commit/b80e5f49941190812935644c55d5c9c075bac354), [`3129a50`](https://github.com/lifinance/sdk/commit/3129a50fadf41317592b2403c42f2816540cb045)]:
+  - @lifi/sdk@4.13.0
+
 ## 4.2.11
 
 ### Patch Changes

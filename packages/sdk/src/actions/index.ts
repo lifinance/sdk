@@ -17,6 +17,7 @@ import type {
   RelayStatusResponseData,
   RequestOptions,
   RoutesResponse,
+  SmartDepositsStatusResponse,
   StatusResponse,
   Token,
   TokenAmount,
@@ -34,6 +35,7 @@ import type {
   LiFiStepRequest,
   QuoteRequestFromAmount,
   RoutesRequest,
+  SmartDepositsStatusRequest,
 } from '../types/actions.js'
 import type { SDKClient } from '../types/core.js'
 import { getChains } from './getChains.js'
@@ -147,6 +149,8 @@ export type Actions = {
    * @param params - The configuration of the requested relayer quote
    * @param options - Request options
    * @returns Quote from a relayer
+   * @deprecated The legacy gasless relayer service is shut down. Use
+   * `getRoutes` with `options.gasless: true`.
    */
   getRelayerQuote: (
     params: QuoteRequestFromAmount,
@@ -185,10 +189,16 @@ export type Actions = {
    * @param options - Request options
    * @returns Status of the transaction
    */
-  getStatus: (
-    params: GetStatusRequestExtended,
-    options?: RequestOptions
-  ) => Promise<StatusResponse>
+  getStatus: {
+    (
+      params: SmartDepositsStatusRequest,
+      options?: RequestOptions
+    ): Promise<SmartDepositsStatusResponse>
+    (
+      params: GetStatusRequestExtended,
+      options?: RequestOptions
+    ): Promise<StatusResponse>
+  }
 
   /**
    * Get a step transaction. The step's `action` may carry the optional
@@ -333,7 +343,8 @@ export function actions(client: SDKClient): Actions {
     getRouteAvailability: (params, options) =>
       getRouteAvailability(client, params, options),
     getRoutes: (params, options) => getRoutes(client, params, options),
-    getStatus: (params, options) => getStatus(client, params, options),
+    getStatus: ((params: GetStatusRequestExtended, options?: RequestOptions) =>
+      getStatus(client, params, options)) as Actions['getStatus'],
     getStepTransaction: (params, options) =>
       getStepTransaction(client, params, options),
     getToken: (chain, token, options) =>
