@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/fallow/schema.json",
+  "publicPackages": [
+    "@lifi/sdk",
+    "@lifi/sdk-provider-*"
+  ],
+  "ignorePatterns": [
+    ".claude/**",
+    "examples/**",
+    "scripts/**",
+    "packages/sdk-provider-ethereum/src/permits/allowanceTransfer.ts",
+    "**/version.ts"
+  ],
+  "ignoreDependencies": [
+    "bech32",
+    "@types/ws"
+  ]
+}

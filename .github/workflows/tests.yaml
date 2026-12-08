@@ -28,6 +28,10 @@ jobs:
         uses: ./.github/actions/pnpm-install
       - name: Lint and format check
         run: pnpm check
+      - name: Check import cycles
+        run: pnpm check:circular-deps
+      - name: Check unused files and dependencies
+        run: pnpm fallow:deps
       - name: Build packages
         run: pnpm build
       - name: Check types
