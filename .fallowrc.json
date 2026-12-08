@@ -4,7 +4,9 @@
     "@lifi/sdk",
     "@lifi/sdk-provider-*"
   ],
+  "entry": ["packages/*/src/index.ts"],
   "ignorePatterns": [
+    "packages/*/tsdown.config.ts",
     ".claude/**",
     "examples/**",
     "scripts/**",
