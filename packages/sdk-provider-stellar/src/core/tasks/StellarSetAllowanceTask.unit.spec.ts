@@ -135,11 +135,11 @@ describe('StellarSetAllowanceTask', () => {
 
     expect(buildApproveTransaction).toHaveBeenCalledWith(
       {},
+      1500,
       TOKEN,
       keypair.publicKey(),
       ROUTER,
-      1000n,
-      NETWORK
+      1000n
     )
   })
 
@@ -157,11 +157,11 @@ describe('StellarSetAllowanceTask', () => {
 
     expect(buildApproveTransaction).toHaveBeenCalledWith(
       {},
+      1500,
       intermediateToken,
       keypair.publicKey(),
       ROUTER,
-      990n,
-      NETWORK
+      990n
     )
   })
 
@@ -204,7 +204,12 @@ describe('StellarSetAllowanceTask', () => {
     // ledger before run() hands control back.
     expect(confirmed).toBe(true)
     expect(order).toEqual(['submit', 'wait'])
-    expect(waitForStellarTransaction).toHaveBeenCalledWith({}, hash, undefined)
+    expect(waitForStellarTransaction).toHaveBeenCalledWith(
+      {},
+      1500,
+      hash,
+      undefined
+    )
     expect(result).toEqual({
       status: 'COMPLETED',
       context: { hasSufficientAllowance: true },

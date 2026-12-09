@@ -96,10 +96,10 @@ describe('StellarCheckAllowanceTask', () => {
 
     expect(readAllowance).toHaveBeenCalledWith(
       {},
+      1500,
       INTERMEDIATE_TOKEN,
       WALLET,
-      CIRCLE_ADAPTER,
-      PASSPHRASE
+      CIRCLE_ADAPTER
     )
   })
 

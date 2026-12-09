@@ -1,4 +1,4 @@
-import { LiFiErrorCode, TransactionError } from '@lifi/sdk'
+import { ChainId, LiFiErrorCode, TransactionError } from '@lifi/sdk'
 import { Networks } from '@stellar/stellar-sdk'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -56,7 +56,7 @@ const makeContext = (
     updateAction,
     context: {
       client: {},
-      step: {},
+      step: { action: { fromChainId: ChainId.XLMT } },
       networkPassphrase: Networks.TESTNET,
       isBridgeExecution: false,
       statusManager: { findAction: () => action, updateAction },
@@ -82,6 +82,7 @@ describe('StellarWaitForTransactionTask', () => {
 
     expect(waitForStellarTransaction).toHaveBeenCalledWith(
       {},
+      ChainId.XLMT,
       'fresh-hash',
       undefined
     )
@@ -111,11 +112,12 @@ describe('StellarWaitForTransactionTask', () => {
     expect(order).toEqual(['submit', 'wait'])
     expect(submitStellarTransaction).toHaveBeenCalledWith(
       {},
-      'PERSISTED_XDR',
-      Networks.TESTNET
+      ChainId.XLMT,
+      'PERSISTED_XDR'
     )
     expect(waitForStellarTransaction).toHaveBeenCalledWith(
       {},
+      ChainId.XLMT,
       'persisted-hash',
       undefined
     )
@@ -136,6 +138,7 @@ describe('StellarWaitForTransactionTask', () => {
     expect(submitStellarTransaction).not.toHaveBeenCalled()
     expect(waitForStellarTransaction).toHaveBeenCalledWith(
       {},
+      ChainId.XLMT,
       'persisted-hash',
       undefined
     )
@@ -201,6 +204,7 @@ describe('StellarWaitForTransactionTask', () => {
     expect(submitStellarTransaction).not.toHaveBeenCalled()
     expect(waitForStellarTransaction).toHaveBeenCalledWith(
       {},
+      ChainId.XLMT,
       'persisted-hash',
       undefined
     )
@@ -273,7 +277,11 @@ describe('StellarWaitForTransactionTask rejected re-submit on resume', () => {
       final: true,
     })
     expect(getTransaction).toHaveBeenCalledWith(TX_HASH)
-    expect(isKnownToStatusApi).toHaveBeenCalledWith({}, {}, TX_HASH)
+    expect(isKnownToStatusApi).toHaveBeenCalledWith(
+      {},
+      { action: { fromChainId: ChainId.XLMT } },
+      TX_HASH
+    )
   })
 
   // Damaged storage: the stored envelope is another transaction than the
@@ -288,6 +296,7 @@ describe('StellarWaitForTransactionTask rejected re-submit on resume', () => {
     expect(isKnownToStatusApi).not.toHaveBeenCalled()
     expect(waitForStellarTransaction).toHaveBeenCalledWith(
       {},
+      ChainId.XLMT,
       'persisted-hash',
       undefined
     )

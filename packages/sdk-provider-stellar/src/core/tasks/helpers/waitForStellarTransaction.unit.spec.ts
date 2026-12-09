@@ -1,4 +1,4 @@
-import { LiFiErrorCode, type TransactionError } from '@lifi/sdk'
+import { ChainId, LiFiErrorCode, type TransactionError } from '@lifi/sdk'
 import { rpc } from '@stellar/stellar-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -7,6 +7,7 @@ const getTransaction = vi.fn()
 vi.mock('../../../client/getStellarRpc.js', () => ({
   callStellarRpcsWithRetry: async (
     _client: unknown,
+    _chainId: number,
     fn: (server: unknown) => Promise<unknown>
   ) => fn({ getTransaction }),
 }))
@@ -31,7 +32,7 @@ describe('waitForStellarTransaction', () => {
     getTransaction.mockResolvedValue(success)
 
     await expect(
-      waitForStellarTransaction({} as never, 'h', POLL_MS)
+      waitForStellarTransaction({} as never, ChainId.XLM, 'h', POLL_MS)
     ).resolves.toBe(success)
   })
 
@@ -41,7 +42,12 @@ describe('waitForStellarTransaction', () => {
       resultXdr: undefined,
     })
 
-    const thrown = await waitForStellarTransaction({} as never, 'h', POLL_MS)
+    const thrown = await waitForStellarTransaction(
+      {} as never,
+      ChainId.XLM,
+      'h',
+      POLL_MS
+    )
       .then(() => undefined)
       .catch((error: unknown) => error)
 
@@ -59,7 +65,12 @@ describe('waitForStellarTransaction', () => {
       )
       .mockResolvedValue({ status: rpc.Api.GetTransactionStatus.SUCCESS })
 
-    const promise = waitForStellarTransaction({} as never, 'h', POLL_MS)
+    const promise = waitForStellarTransaction(
+      {} as never,
+      ChainId.XLM,
+      'h',
+      POLL_MS
+    )
     await vi.advanceTimersByTimeAsync(POLL_MS * 2)
 
     await expect(promise).resolves.toEqual({
@@ -75,7 +86,12 @@ describe('waitForStellarTransaction', () => {
       status: rpc.Api.GetTransactionStatus.NOT_FOUND,
     })
 
-    const promise = waitForStellarTransaction({} as never, 'h', POLL_MS)
+    const promise = waitForStellarTransaction(
+      {} as never,
+      ChainId.XLM,
+      'h',
+      POLL_MS
+    )
     const thrown = promise.then(() => undefined).catch((error) => error)
 
     await vi.advanceTimersByTimeAsync(300_000)
@@ -94,7 +110,12 @@ describe('waitForStellarTransaction', () => {
     )
     getTransaction.mockRejectedValue(transport)
 
-    const promise = waitForStellarTransaction({} as never, 'h', POLL_MS)
+    const promise = waitForStellarTransaction(
+      {} as never,
+      ChainId.XLM,
+      'h',
+      POLL_MS
+    )
     const thrown = promise.then(() => undefined).catch((error) => error)
     await vi.advanceTimersByTimeAsync(335_000)
 
@@ -107,7 +128,12 @@ describe('waitForStellarTransaction', () => {
       resultXdr: undefined,
     })
 
-    const thrown = await waitForStellarTransaction({} as never, 'h', POLL_MS)
+    const thrown = await waitForStellarTransaction(
+      {} as never,
+      ChainId.XLM,
+      'h',
+      POLL_MS
+    )
       .then(() => undefined)
       .catch((error: unknown) => error)
 
@@ -124,7 +150,12 @@ describe('waitForStellarTransaction', () => {
       status: rpc.Api.GetTransactionStatus.NOT_FOUND,
     })
 
-    const promise = waitForStellarTransaction({} as never, 'h', POLL_MS)
+    const promise = waitForStellarTransaction(
+      {} as never,
+      ChainId.XLM,
+      'h',
+      POLL_MS
+    )
     const thrown = promise.then(() => undefined).catch((error) => error)
     await vi.advanceTimersByTimeAsync(335_000)
 

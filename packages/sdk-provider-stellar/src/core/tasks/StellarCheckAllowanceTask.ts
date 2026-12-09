@@ -5,7 +5,7 @@ import { resolveApprovalRequirement } from './helpers/resolveApprovalRequirement
 
 export class StellarCheckAllowanceTask extends BaseStepExecutionTask {
   async run(context: StellarStepExecutorContext): Promise<TaskResult> {
-    const { step, client, wallet, statusManager, networkPassphrase } = context
+    const { step, client, wallet, statusManager } = context
 
     // Resolved at run time, not when the pipeline is built — an earlier task may
     // have revised the step.
@@ -30,10 +30,10 @@ export class StellarCheckAllowanceTask extends BaseStepExecutionTask {
 
     const allowance = await readAllowance(
       client,
+      step.action.fromChainId,
       approval.tokenAddress,
       wallet.address,
-      approval.spender,
-      networkPassphrase
+      approval.spender
     )
 
     statusManager.updateAction(step, action.type, 'DONE')

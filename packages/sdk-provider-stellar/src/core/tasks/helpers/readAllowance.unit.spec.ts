@@ -1,4 +1,4 @@
-import { LiFiErrorCode, TransactionError } from '@lifi/sdk'
+import { ChainId, LiFiErrorCode, TransactionError } from '@lifi/sdk'
 import { Keypair, nativeToScVal, StrKey } from '@stellar/stellar-sdk'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -11,6 +11,7 @@ const simulateTransaction = vi.fn()
 vi.mock('../../../client/getStellarRpc.js', () => ({
   callStellarRpcsWithRetry: async (
     _client: unknown,
+    _chainId: number,
     fn: (server: unknown) => Promise<unknown>
   ) => {
     const servers = [{ simulateTransaction }, { simulateTransaction }]
@@ -34,9 +35,9 @@ const { readAllowance } = await import('./readAllowance.js')
 const TOKEN = StrKey.encodeContract(Buffer.alloc(32, 4))
 const SPENDER = StrKey.encodeContract(Buffer.alloc(32, 7))
 const FROM = Keypair.random().publicKey()
-const PASSPHRASE = 'Test SDF Network ; September 2015'
 
-const read = () => readAllowance({} as never, TOKEN, FROM, SPENDER, PASSPHRASE)
+const read = () =>
+  readAllowance({} as never, ChainId.XLMT, TOKEN, FROM, SPENDER)
 
 describe('readAllowance', () => {
   beforeEach(() => {

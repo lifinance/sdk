@@ -19,10 +19,11 @@ export type StellarTransactionProbe = 'landed' | 'not-found' | 'unknown'
  */
 export const probeStellarTransaction = async (
   client: SDKClient,
+  chainId: number,
   transactionHash: string
 ): Promise<StellarTransactionProbe> => {
   try {
-    const response = await callStellarRpcsWithRetry(client, (server) =>
+    const response = await callStellarRpcsWithRetry(client, chainId, (server) =>
       server.getTransaction(transactionHash)
     )
     return response.status === Api.GetTransactionStatus.NOT_FOUND

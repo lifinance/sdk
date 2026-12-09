@@ -7,6 +7,7 @@ import {
   TransactionError,
 } from '@lifi/sdk'
 import { type Transaction, TransactionBuilder } from '@stellar/stellar-sdk'
+import { getStellarNetworkPassphrase } from '../../../client/stellarNetwork.js'
 import {
   proveStellarTransactionAbsent,
   type StellarLandingWindow,
@@ -19,7 +20,6 @@ export interface StellarSubmitFailureContext {
   transactionHash: string
   /** The signed envelope (base64 XDR) that was submitted. */
   signedTxXdr: string
-  networkPassphrase: string
 }
 
 /**
@@ -84,13 +84,7 @@ const getLandingWindow = (
  * again. Code and message never change.
  */
 export const classifySubmitFailure = async (
-  {
-    client,
-    step,
-    transactionHash,
-    signedTxXdr,
-    networkPassphrase,
-  }: StellarSubmitFailureContext,
+  { client, step, transactionHash, signedTxXdr }: StellarSubmitFailureContext,
   error: unknown
 ): Promise<unknown> => {
   if (
@@ -100,16 +94,24 @@ export const classifySubmitFailure = async (
     return error
   }
 
+  const chainId = step.action.fromChainId
   const window = getLandingWindow(
     signedTxXdr,
-    networkPassphrase,
+    getStellarNetworkPassphrase(chainId),
     step.execution?.signedAt
   )
   if (!window) {
     return error
   }
 
-  if (!(await proveStellarTransactionAbsent(client, transactionHash, window))) {
+  if (
+    !(await proveStellarTransactionAbsent(
+      client,
+      chainId,
+      transactionHash,
+      window
+    ))
+  ) {
     return error
   }
 
