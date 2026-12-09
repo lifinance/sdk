@@ -1963,6 +1963,9 @@ function planChecks(wt, projects, out) {
   if (want('knip:check')) {
     check('knip:check', ['knip:check'], after)
   }
+  if (want('fallow:deps')) {
+    check('fallow:deps', ['fallow:deps'], after)
+  }
   // The test script of the default branch, and the one of the branch when it differs: a
   // branch that adds `test:unit` does not replace `test`.
   const testOf = (h) =>
