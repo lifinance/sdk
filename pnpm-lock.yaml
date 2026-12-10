@@ -312,6 +312,9 @@ importers:
       '@lifi/sdk':
         specifier: workspace:*
         version: link:../sdk
+      bech32:
+        specifier: ^2.0.0
+        version: 2.0.0
       viem:
         specifier: ^2.58.8
         version: 2.58.8(typescript@7.0.2)

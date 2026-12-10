@@ -63,6 +63,25 @@ pnpm add @lifi/sdk-provider-solana @wallet-standard/base
 pnpm add @lifi/sdk-provider-bitcoin @bigmi/core
 ```
 
+For a direct Maxy BTC-to-EVM sale, use a backend environment that admits Maxy. `requested` must contain the user's agreed `fromAddress`, `toChainId`, `toAddress`, `toTokenAddress`, `fromAmount` (satoshis) and `minToAmount` (destination base units). Both amounts are integer strings. The receiving EVM wallet signs first; the Bitcoin wallet does not sign an order.
+
+Use `getMaxySellPrice` for a display-only price without sending either wallet address. Run authenticated LI.FI API calls on the integrator's backend; do not embed a partner API key in a browser wallet.
+
+```ts
+import { getMaxySellOrder, prepareMaxySell, submitMaxySell } from '@lifi/sdk'
+import { authorizePreparedMaxySell } from '@lifi/sdk-provider-ethereum'
+
+const quote = await prepareMaxySell(client, requested)
+const authorization = await authorizePreparedMaxySell({ quote, requested, publicClient, walletClient })
+// Retain the transactionId and intentHash for recovery before submitting.
+await submitMaxySell(client, quote, authorization.signature)
+const order = await getMaxySellOrder(client, quote)
+```
+
+If submission times out, read the **same** order; do not make a replacement quote. If the quote expires before signing, obtain a fresh quote and approval. The Maxy server key stays on the backend. A `PLACED` order is not a payout lock: poll for `deposit.ready` and verify the lock before paying.
+
+Once the solver has locked the payout, pass the returned authorization to `signMaxySellPayment` (Bitcoin provider) with the deposit address, a mainnet P2WPKH wallet, wallet-selected funding transactions and an approved miner-fee cap. It verifies the deposit script and on-chain payout before and after the Bitcoin wallet prompt. It returns a signed PSBT, **not** a broadcast or a completed swap. Do not broadcast a stored PSBT without checking the lock and Bitcoin payment window again. These helpers are not a route returned by `executeRoute`.
+
 **Sui**
 ```bash
 pnpm add @lifi/sdk-provider-sui @mysten/sui
