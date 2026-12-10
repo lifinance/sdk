@@ -15,9 +15,16 @@ const chainFor = (id: number) => ({
   },
 })
 
-const makeClient = (providerOptions: object = {}) => {
+const makeClient = (
+  providerOptions: object = {},
+  {
+    config = { integrator: 'test' },
+    rpcUrls = [RPC_URL],
+  }: { config?: object; rpcUrls?: string[] } = {}
+) => {
   const client = {
-    getRpcUrlsByChainId: vi.fn(async () => [RPC_URL]),
+    config,
+    getRpcUrlsByChainId: vi.fn(async () => rpcUrls),
     getChainById: vi.fn(async (id: number) => chainFor(id)),
     getProvider: () => ({ options: providerOptions }),
   }
@@ -88,9 +95,16 @@ describe('getPublicClient', () => {
     expect(client.getRpcUrlsByChainId).toHaveBeenCalledTimes(2)
   })
 
-  it('isolates cached public clients between distinct SDKClient instances', async () => {
-    const first = makeClient()
-    const second = makeClient()
+  it('isolates cached public clients between distinct SDKClient instances even with a shared config object', async () => {
+    const sharedConfig = { integrator: 'shared' }
+    const first = makeClient(
+      {},
+      { config: sharedConfig, rpcUrls: ['https://rpc-a.invalid'] }
+    )
+    const second = makeClient(
+      {},
+      { config: sharedConfig, rpcUrls: ['https://rpc-b.invalid'] }
+    )
 
     const firstClient = await getPublicClient(first.sdkClient, 10)
     const secondClient = await getPublicClient(second.sdkClient, 10)

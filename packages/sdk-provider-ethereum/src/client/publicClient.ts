@@ -10,7 +10,7 @@ import type { EthereumSDKProvider } from '../types.js'
 // cached viem clients, while concurrent first calls on the same client still
 // share one build (avoiding duplicate fallback ranking loops).
 const publicClientsByClient = new WeakMap<
-  object,
+  SDKClient,
   Map<number, Promise<Client>>
 >()
 
@@ -24,11 +24,10 @@ export const getPublicClient = (
   client: SDKClient,
   chainId: number
 ): Promise<Client> => {
-  const cacheKey: object = client.config ?? client
-  let publicClients = publicClientsByClient.get(cacheKey)
+  let publicClients = publicClientsByClient.get(client)
   if (!publicClients) {
     publicClients = new Map<number, Promise<Client>>()
-    publicClientsByClient.set(cacheKey, publicClients)
+    publicClientsByClient.set(client, publicClients)
   }
   let publicClient = publicClients.get(chainId)
   if (!publicClient) {
