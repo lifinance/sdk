@@ -502,7 +502,8 @@ describe('a late transaction write after a newer execution ended', () => {
 })
 
 describe('per-client executionState isolation', () => {
-  it('isolates active routes and stopRouteExecution between distinct SDKClient instances', async () => {
+  it('isolates active routes and stopRouteExecution between distinct SDKClient instances even with a shared config', async () => {
+    const sharedConfig = { integrator: 'shared-config' }
     const makeHeldClient = () => {
       const entered = Promise.withResolvers<void>()
       const release = Promise.withResolvers<void>()
@@ -522,6 +523,7 @@ describe('per-client executionState isolation', () => {
         },
       }
       const client = {
+        config: sharedConfig,
         providers: [
           {
             isAddress: (): boolean => true,

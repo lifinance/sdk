@@ -134,16 +134,22 @@ const mergeLateTransaction = (
 export class StatusManager {
   private readonly routeId: string
   private executionState: ExecutionState
+  private isClientBound: boolean
   private shouldUpdate = true
   private stoppedExecution?: StoppedExecution
 
   constructor(routeId: string, client?: SDKClient) {
     this.routeId = routeId
     this.executionState = getExecutionState(client)
+    this.isClientBound = Boolean(client)
   }
 
   bindClient(client: SDKClient): void {
+    if (this.isClientBound) {
+      return
+    }
     this.executionState = getExecutionState(client)
+    this.isClientBound = true
   }
 
   /**

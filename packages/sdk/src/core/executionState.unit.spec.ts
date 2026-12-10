@@ -170,28 +170,32 @@ describe('executionState.lastEnded', () => {
 describe('the lifetime of executionState records', () => {
   it('keeps no record of the routes that finished', async () => {
     const ids = Array.from({ length: 1000 }, (_, index) => `done-${index}`)
+    const executor: StepExecutor = {
+      allowUserInteraction: true,
+      allowExecution: true,
+      setInteraction: (): void => {},
+      executeStep: async (
+        _client: SDKClient,
+        step: LiFiStepExtended
+      ): Promise<LiFiStepExtended> => finishStep(step),
+    }
+    const client = {
+      providers: [
+        {
+          isAddress: (): boolean => true,
+          getStepExecutor: async (): Promise<StepExecutor> => executor,
+        },
+      ],
+    } as unknown as SDKClient
 
     const routes = await Promise.all(
-      ids.map((id) =>
-        executeRoute(
-          clientWith({
-            allowUserInteraction: true,
-            allowExecution: true,
-            setInteraction: (): void => {},
-            executeStep: async (
-              _client: SDKClient,
-              step: LiFiStepExtended
-            ): Promise<LiFiStepExtended> => finishStep(step),
-          }),
-          routeWithId(id)
-        )
-      )
+      ids.map((id) => executeRoute(client, routeWithId(id)))
     )
 
     expect(
       routes.every((route) => route.steps[0].execution?.status === 'DONE')
     ).toBe(true)
-    expect(heldRecords(ids)).toEqual({})
+    expect(heldRecords(ids, getExecutionState(client))).toEqual({})
   })
 
   it('keeps the records of stopped routes until their steps settle', async () => {
@@ -232,15 +236,14 @@ describe('the lifetime of executionState records', () => {
     const failed = heldExecutor(() => {
       throw new Error('HTTP request failed. Status: 503')
     })
+    const client = clientWith(failed.executor)
 
-    const run = executeRoute(clientWith(failed.executor), route).catch(
-      (error: unknown) => error
-    )
+    const run = executeRoute(client, route).catch((error: unknown) => error)
     await failed.entered
     failed.release()
 
     expect(await run).toBeInstanceOf(Error)
-    expect(heldRecords([route.id])).toEqual({})
+    expect(heldRecords([route.id], getExecutionState(client))).toEqual({})
   })
 
   it('delivers the hash once when a stopped step writes it and then throws, then frees its records', async () => {

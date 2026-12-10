@@ -24,7 +24,7 @@ import { buildRouteObject, buildStepObject } from './execution.unit.mock.js'
 import { getExecutionState } from './executionState.js'
 import { TaskPipeline } from './TaskPipeline.js'
 import {
-  TRANSACTION_HASH_OBSERVERS,
+  getTransactionHashObservers,
   waitForTransactionStatus,
 } from './tasks/helpers/waitForTransactionStatus.js'
 import { WaitForTransactionStatusTask } from './tasks/WaitForTransactionStatusTask.js'
@@ -266,7 +266,7 @@ describe('the /status poll of a stopped route', () => {
 
     const run = await startPolling(client, route, vi.fn())
     expect(statusRequests()).toBe(4)
-    expect(TRANSACTION_HASH_OBSERVERS[txHash]).toBeDefined()
+    expect(getTransactionHashObservers(client)[txHash]).toBeDefined()
 
     stopRouteExecution(client, route)
     const atStop = statusRequests()
@@ -274,7 +274,7 @@ describe('the /status poll of a stopped route', () => {
 
     expect(statusRequests() - atStop).toBeLessThanOrEqual(1)
     expect(vi.getTimerCount()).toBe(0)
-    expect(TRANSACTION_HASH_OBSERVERS[txHash]).toBeUndefined()
+    expect(getTransactionHashObservers(client)[txHash]).toBeUndefined()
     // The stopped run ends like a stopped step: the promise resolves with
     // the route as it was at the stop.
     expect(run.settled).toBe(true)
@@ -303,7 +303,7 @@ describe('the /status poll of a stopped route', () => {
 
     expect(statusRequests() - atStop).toBeLessThanOrEqual(1)
     expect(vi.getTimerCount()).toBe(0)
-    expect(TRANSACTION_HASH_OBSERVERS[txHash]).toBeUndefined()
+    expect(getTransactionHashObservers(client)[txHash]).toBeUndefined()
     expect(run.settled).toBe(true)
     expect(run.error).toBeUndefined()
   })
@@ -365,7 +365,7 @@ describe('the /status poll of a stopped route', () => {
     await startPolling(client, route, updateRouteHook)
     stopRouteExecution(client, route)
     await advance(HOUR)
-    expect(TRANSACTION_HASH_OBSERVERS[txHash]).toBeUndefined()
+    expect(getTransactionHashObservers(client)[txHash]).toBeUndefined()
 
     const resumedStore = storeRoute()
     answer = pending(txHash)
@@ -393,7 +393,7 @@ describe('the /status poll of a stopped route', () => {
     expect(resumed.value?.steps[0].execution?.status).toBe('DONE')
     expect(wallet).toHaveBeenCalledTimes(1)
     expect(vi.getTimerCount()).toBe(0)
-    expect(TRANSACTION_HASH_OBSERVERS[txHash]).toBeUndefined()
+    expect(getTransactionHashObservers(client)[txHash]).toBeUndefined()
   })
 
   it('keeps polling for another route that waits for the same hash, and ends when both stopped', async () => {
@@ -415,7 +415,7 @@ describe('the /status poll of a stopped route', () => {
     expect(runA.settled).toBe(true)
     expect(statusRequests() - atStopA).toBe(4)
     expect(runB.settled).toBe(false)
-    expect(TRANSACTION_HASH_OBSERVERS[txHash]).toBeDefined()
+    expect(getTransactionHashObservers(client)[txHash]).toBeDefined()
 
     stopRouteExecution(client, routeB)
     const atStopB = statusRequests()
@@ -424,7 +424,7 @@ describe('the /status poll of a stopped route', () => {
     expect(runB.settled).toBe(true)
     expect(statusRequests() - atStopB).toBeLessThanOrEqual(1)
     expect(vi.getTimerCount()).toBe(0)
-    expect(TRANSACTION_HASH_OBSERVERS[txHash]).toBeUndefined()
+    expect(getTransactionHashObservers(client)[txHash]).toBeUndefined()
   })
 
   it('completes the other route that waits for the same hash', async () => {
@@ -447,7 +447,7 @@ describe('the /status poll of a stopped route', () => {
     expect(runB.value?.steps[0].execution?.status).toBe('DONE')
     expect(swapOf(runA.value!)?.status).toBe('PENDING')
     expect(vi.getTimerCount()).toBe(0)
-    expect(TRANSACTION_HASH_OBSERVERS[txHash]).toBeUndefined()
+    expect(getTransactionHashObservers(client)[txHash]).toBeUndefined()
   })
 
   it.each([
@@ -497,7 +497,7 @@ describe('the /status poll of a stopped route', () => {
       // The run resolves at once, before the request settles.
       expect(run.settled).toBe(true)
       expect(run.error).toBeUndefined()
-      expect(TRANSACTION_HASH_OBSERVERS[txHash]).toBeUndefined()
+      expect(getTransactionHashObservers(client)[txHash]).toBeUndefined()
 
       if (late === 'answers DONE late') {
         answerLate(done(txHash)())
@@ -511,7 +511,7 @@ describe('the /status poll of a stopped route', () => {
       expect(vi.getTimerCount()).toBe(0)
       expect(updateRouteHook).toHaveBeenCalledTimes(callsAtStop)
       expect(last()).toEqual(storedAtStop)
-      expect(TRANSACTION_HASH_OBSERVERS[txHash]).toBeUndefined()
+      expect(getTransactionHashObservers(client)[txHash]).toBeUndefined()
       expect(getExecutionState(client).inFlight[route.id]).toBeUndefined()
     }
   )
@@ -547,7 +547,7 @@ describe('the /status poll of a stopped route', () => {
     // The wait of the stopped run starts no poll.
     expect(statusRequests()).toBe(0)
     expect(vi.getTimerCount()).toBe(0)
-    expect(TRANSACTION_HASH_OBSERVERS[txHash]).toBeUndefined()
+    expect(getTransactionHashObservers(client)[txHash]).toBeUndefined()
 
     // A resume of the stored route signs nothing and waits for the hash.
     answer = done(txHash)
@@ -585,6 +585,6 @@ describe('the /status poll of a running route', () => {
     expect(getActiveRoute(client, route.id)).toBeDefined()
     expect(last().steps[0].execution?.status).toBe('PENDING')
     expect(swapOf(last())).toMatchObject({ status: 'PENDING', txHash })
-    expect(TRANSACTION_HASH_OBSERVERS[txHash]).toBeDefined()
+    expect(getTransactionHashObservers(client)[txHash]).toBeDefined()
   })
 })

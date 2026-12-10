@@ -5,6 +5,7 @@ import type { ExecutionActionType, SDKClient } from '../../../types/core.js'
 import { getAbortError } from '../../../utils/abort.js'
 import { waitForResult } from '../../../utils/waitForResult.js'
 import { getSubstatusMessage } from '../../actionMessages.js'
+import { getClientStateKey } from '../../executionState.js'
 import type { StatusManager } from '../../StatusManager.js'
 import { getStepStatusRequest } from './getStepStatusRequest.js'
 
@@ -23,10 +24,23 @@ type StatusPoll = {
   pinned: boolean
 }
 
-/** @internal The running poll per transaction hash. Exported for tests. */
-export const TRANSACTION_HASH_OBSERVERS: Partial<Record<string, StatusPoll>> =
-  {}
+const observersByClient = new WeakMap<
+  object,
+  Partial<Record<string, StatusPoll>>
+>()
 
+/** @internal The running poll per transaction hash for a client. Exported for tests. */
+export const getTransactionHashObservers = (
+  client: SDKClient
+): Partial<Record<string, StatusPoll>> => {
+  const key = getClientStateKey(client)
+  let observers = observersByClient.get(key)
+  if (!observers) {
+    observers = {}
+    observersByClient.set(key, observers)
+  }
+  return observers
+}
 /**
  * Waits for the final status of `txHash`. Callers that wait for the same hash
  * share one poll. A caller whose `signal` aborts leaves at once with the abort
@@ -88,7 +102,8 @@ export async function waitForTransactionStatus(
       })
   }
 
-  let poll = TRANSACTION_HASH_OBSERVERS[txHash]
+  const observers = getTransactionHashObservers(client)
+  let poll = observers[txHash]
 
   if (!poll) {
     const controller = new AbortController()
@@ -98,12 +113,12 @@ export async function waitForTransactionStatus(
       undefined,
       undefined,
       controller.signal
-    ).finally(() => removePoll(txHash, promise))
+    ).finally(() => removePoll(observers, txHash, promise))
     poll = { promise, controller, pinned: false }
-    TRANSACTION_HASH_OBSERVERS[txHash] = poll
+    observers[txHash] = poll
   }
 
-  const resolvedStatus = await joinPoll(txHash, poll, signal)
+  const resolvedStatus = await joinPoll(observers, txHash, poll, signal)
 
   if (!('receiving' in resolvedStatus)) {
     throw new ServerError(
@@ -115,6 +130,7 @@ export async function waitForTransactionStatus(
 }
 
 function joinPoll(
+  observers: Partial<Record<string, StatusPoll>>,
   txHash: string,
   poll: StatusPoll,
   signal: AbortSignal | undefined
@@ -144,7 +160,7 @@ function joinPoll(
       reject(reason)
       if (!poll.pinned && waiters.size === 0) {
         // A caller arriving now must start a new poll, not join this one.
-        removePoll(txHash, poll.promise)
+        removePoll(observers, txHash, poll.promise)
         poll.controller.abort(reason)
       }
     }
@@ -186,8 +202,12 @@ function subscribe(poll: StatusPoll): Set<Waiter> {
 }
 
 /** Drops the entry for `txHash` only while it still holds this poll. */
-function removePoll(txHash: string, promise: Promise<StatusResponse>): void {
-  if (TRANSACTION_HASH_OBSERVERS[txHash]?.promise === promise) {
-    delete TRANSACTION_HASH_OBSERVERS[txHash]
+function removePoll(
+  observers: Partial<Record<string, StatusPoll>>,
+  txHash: string,
+  promise: Promise<StatusResponse>
+): void {
+  if (observers[txHash]?.promise === promise) {
+    delete observers[txHash]
   }
 }

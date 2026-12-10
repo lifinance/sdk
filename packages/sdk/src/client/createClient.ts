@@ -1,4 +1,5 @@
 import type { ChainId, ChainType, ExtendedChain } from '@lifi/types'
+import { CLIENT_STATE_KEY } from '../core/executionState.js'
 import type {
   RPCUrls,
   SDKBaseConfig,
@@ -147,6 +148,10 @@ export function createClient(options: SDKConfig): SDKClient {
       })
     }
   }
+  Object.defineProperty(client, CLIENT_STATE_KEY, {
+    value: {},
+    enumerable: false,
+  })
 
   return Object.assign(client, { extend: extend(client) })
 }

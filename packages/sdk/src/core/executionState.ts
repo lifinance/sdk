@@ -133,6 +133,18 @@ export const createExecutionState = (): ExecutionState => {
   }
 }
 
+export const CLIENT_STATE_KEY: symbol = Symbol.for('@lifi/sdk/clientStateKey')
+
+export const getClientStateKey = (client: SDKClient): object => {
+  if (CLIENT_STATE_KEY in client) {
+    const key = Reflect.get(client, CLIENT_STATE_KEY)
+    if (typeof key === 'object' && key !== null) {
+      return key
+    }
+  }
+  return client
+}
+
 export const executionState: ExecutionState = createExecutionState()
 
 const executionStatesByClient = new WeakMap<object, ExecutionState>()
@@ -141,7 +153,7 @@ export const getExecutionState = (client?: SDKClient): ExecutionState => {
   if (!client) {
     return executionState
   }
-  const key: object = client.config ?? client
+  const key = getClientStateKey(client)
   let state = executionStatesByClient.get(key)
   if (!state) {
     state = createExecutionState()

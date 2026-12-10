@@ -9,7 +9,7 @@ import { getStatus } from '../../../actions/getStatus.js'
 import type { StatusManager } from '../../../core/StatusManager.js'
 import type { SDKClient } from '../../../types/core.js'
 import {
-  TRANSACTION_HASH_OBSERVERS,
+  getTransactionHashObservers,
   waitForTransactionStatus,
 } from './waitForTransactionStatus.js'
 
@@ -163,6 +163,7 @@ describe('waitForTransactionStatus', () => {
 describe('waitForTransactionStatus with abort signals', () => {
   const INTERVAL = 5_000
   const notFound = { status: 'NOT_FOUND' } as unknown as StatusResponse
+  const client = {} as SDKClient
 
   type Outcome = { settled: boolean; value?: StatusResponse; error?: unknown }
 
@@ -181,10 +182,14 @@ describe('waitForTransactionStatus with abort signals', () => {
     return outcome
   }
 
-  const wait = (txHash: string, signal?: AbortSignal): Outcome =>
+  const wait = (
+    txHash: string,
+    signal?: AbortSignal,
+    targetClient: SDKClient = client
+  ): Outcome =>
     observe(
       waitForTransactionStatus(
-        {} as SDKClient,
+        targetClient,
         { updateAction: vi.fn() } as unknown as StatusManager,
         txHash,
         step,
@@ -220,7 +225,7 @@ describe('waitForTransactionStatus with abort signals', () => {
     })
     expect(staying.settled).toBe(false)
     expect(getStatus).toHaveBeenCalledTimes(5)
-    expect(TRANSACTION_HASH_OBSERVERS[txHash]).toBeDefined()
+    expect(getTransactionHashObservers(client)[txHash]).toBeDefined()
 
     vi.mocked(getStatus).mockResolvedValue(done())
     await vi.advanceTimersByTimeAsync(INTERVAL)
@@ -229,7 +234,7 @@ describe('waitForTransactionStatus with abort signals', () => {
       settled: true,
       value: expect.objectContaining({ status: 'DONE' }),
     })
-    expect(TRANSACTION_HASH_OBSERVERS[txHash]).toBeUndefined()
+    expect(getTransactionHashObservers(client)[txHash]).toBeUndefined()
   })
 
   it('ends the poll and drops its entry when the last caller leaves', async () => {
@@ -248,7 +253,7 @@ describe('waitForTransactionStatus with abort signals', () => {
     expect(firstWait.settled && secondWait.settled).toBe(true)
     expect(vi.mocked(getStatus).mock.calls.length).toBe(atLeave)
     expect(vi.getTimerCount()).toBe(0)
-    expect(TRANSACTION_HASH_OBSERVERS[txHash]).toBeUndefined()
+    expect(getTransactionHashObservers(client)[txHash]).toBeUndefined()
   })
 
   it('aborts the request in flight when the last caller leaves', async () => {
@@ -295,7 +300,7 @@ describe('waitForTransactionStatus with abort signals', () => {
       error: expect.objectContaining({ name: 'AbortError' }),
     })
     expect(getStatus).not.toHaveBeenCalled()
-    expect(TRANSACTION_HASH_OBSERVERS[txHash]).toBeUndefined()
+    expect(getTransactionHashObservers(client)[txHash]).toBeUndefined()
   })
 
   it('keeps the entry of a new poll when the poll it replaced ends', async () => {
@@ -305,15 +310,43 @@ describe('waitForTransactionStatus with abort signals', () => {
     leaving.abort()
     // Starts a new poll before the ended one settles.
     wait(txHash)
-    const newPoll = TRANSACTION_HASH_OBSERVERS[txHash]
+    const newPoll = getTransactionHashObservers(client)[txHash]
 
     await vi.advanceTimersByTimeAsync(0)
     expect(newPoll).toBeDefined()
-    expect(TRANSACTION_HASH_OBSERVERS[txHash]).toBe(newPoll)
+    expect(getTransactionHashObservers(client)[txHash]).toBe(newPoll)
 
     // A later caller joins the new poll: no second request in the interval.
     wait(txHash)
     await vi.advanceTimersByTimeAsync(INTERVAL - 1)
     expect(getStatus).toHaveBeenCalledTimes(2)
+  })
+
+  it('isolates in-flight polls between distinct SDKClient instances', async () => {
+    const txHash = nextHash()
+    const clientA = {} as SDKClient
+    const clientB = {} as SDKClient
+    const controllerA = new AbortController()
+    const controllerB = new AbortController()
+
+    vi.mocked(getStatus).mockImplementation(async (targetClient) => {
+      if (targetClient === clientA) {
+        return done()
+      }
+      return notFound
+    })
+
+    const waitA = wait(txHash, controllerA.signal, clientA)
+    const waitB = wait(txHash, controllerB.signal, clientB)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(waitA.settled).toBe(true)
+    expect(waitB.settled).toBe(false)
+    expect(getTransactionHashObservers(clientA)[txHash]).toBeUndefined()
+    expect(getTransactionHashObservers(clientB)[txHash]).toBeDefined()
+
+    controllerB.abort()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(getTransactionHashObservers(clientB)[txHash]).toBeUndefined()
   })
 })
