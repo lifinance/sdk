@@ -1006,7 +1006,9 @@ describe('signMaxySellIntent', () => {
 
     // Non-canonical v (0/1) rejected even though viem recoverAddress accepts it
     {
-      const validSig = await privateKeyToAccount(TEST_PRIVATE_KEY).signTypedData({
+      const validSig = await privateKeyToAccount(
+        TEST_PRIVATE_KEY
+      ).signTypedData({
         domain: {
           name: 'BitcoinIntentSettler',
           version: '6',
@@ -1018,7 +1020,8 @@ describe('signMaxySellIntent', () => {
         message: intent,
       })
       const vByte = Number.parseInt(validSig.slice(130, 132), 16)
-      const sigV01 = `${validSig.slice(0, 130)}${(vByte - 27).toString(16).padStart(2, '0')}` as Hex
+      const sigV01 =
+        `${validSig.slice(0, 130)}${(vByte - 27).toString(16).padStart(2, '0')}` as Hex
       const { walletClient } = createJsonRpcWalletClient({ signature: sigV01 })
       await expect(
         signMaxySellIntent({ walletClient, publicClient, terms, intent })
