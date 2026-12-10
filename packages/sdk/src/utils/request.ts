@@ -10,20 +10,58 @@ export const requestSettings = {
   retries: 1,
 }
 
-const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504])
+const IDEMPOTENT_METHODS: Record<string, true> = {
+  GET: true,
+  HEAD: true,
+  OPTIONS: true,
+}
+const ALWAYS_RETRYABLE_STATUS_CODES: Record<number, true> = {
+  429: true,
+  500: true,
+}
+const IDEMPOTENT_RETRYABLE_STATUS_CODES: Record<number, true> = {
+  502: true,
+  503: true,
+  504: true,
+}
 const BASE_RETRY_DELAY_MS = 500
 const MAX_RETRY_DELAY_MS = 30_000
 
-const getRetryDelayMs = (error: HTTPError, attempt: number): number => {
+const canRetryHttpError = (
+  url: RequestInfo | URL,
+  options: ExtendedRequestInit,
+  error: HTTPError
+): boolean => {
+  if (url instanceof Request && url.bodyUsed) {
+    return false
+  }
+  if (ALWAYS_RETRYABLE_STATUS_CODES[error.status]) {
+    return true
+  }
+  if (!IDEMPOTENT_RETRYABLE_STATUS_CODES[error.status]) {
+    return false
+  }
+  const method = (
+    options.method ?? (url instanceof Request ? url.method : 'GET')
+  ).toUpperCase()
+  return Boolean(IDEMPOTENT_METHODS[method])
+}
+
+const getRetryDelayMs = (
+  error: HTTPError,
+  attempt: number
+): number | undefined => {
   const retryAfter = error.response?.headers?.get('retry-after')
   if (retryAfter) {
     const seconds = Number(retryAfter)
     if (!Number.isNaN(seconds) && seconds >= 0) {
-      return Math.min(seconds * 1000, MAX_RETRY_DELAY_MS)
+      const delayMs = seconds * 1000
+      return delayMs <= MAX_RETRY_DELAY_MS ? delayMs : undefined
     }
     const dateMs = Date.parse(retryAfter)
     if (!Number.isNaN(dateMs)) {
-      return Math.min(Math.max(0, dateMs - Date.now()), MAX_RETRY_DELAY_MS)
+      const delayMs = Math.max(0, dateMs - Date.now())
+      return delayMs <= MAX_RETRY_DELAY_MS ? delayMs : undefined
     }
   }
   return Math.min(BASE_RETRY_DELAY_MS * 2 ** attempt, MAX_RETRY_DELAY_MS)
@@ -118,21 +156,24 @@ const requestWithAttempt = async <T = Response>(
       retries > 0 &&
       !options.signal?.aborted &&
       error instanceof HTTPError &&
-      RETRYABLE_STATUS_CODES.has(error.status)
+      canRetryHttpError(url, options, error)
     ) {
-      try {
-        await sleep(getRetryDelayMs(error, attempt), {
-          signal: options.signal ?? undefined,
-        })
-      } catch (abortError) {
-        throw new SDKError(abortError as HTTPError)
+      const delayMs = getRetryDelayMs(error, attempt)
+      if (delayMs !== undefined) {
+        try {
+          await sleep(delayMs, {
+            signal: options.signal ?? undefined,
+          })
+        } catch (abortError) {
+          throw new SDKError(abortError as HTTPError)
+        }
+        return requestWithAttempt<T>(
+          config,
+          url,
+          { ...options, retries: retries - 1 },
+          attempt + 1
+        )
       }
-      return requestWithAttempt<T>(
-        config,
-        url,
-        { ...options, retries: retries - 1 },
-        attempt + 1
-      )
     }
 
     await (error as HTTPError).buildAdditionalDetails?.()

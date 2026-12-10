@@ -157,20 +157,20 @@ describe('request new', () => {
       }
     })
 
-    it('should retry transient 502/503/504 and 429 responses and honor Retry-After', async () => {
-      const url = `${client.config.apiUrl}/advanced/routes`
-      let calls = 0
+    it('should retry transient 429 and 502 responses on GET and wait for Retry-After', async () => {
+      const url = `${client.config.apiUrl}/chains`
+      const timestamps: number[] = []
 
       server.use(
-        http.post(url, () => {
-          calls++
-          if (calls === 1) {
+        http.get(url, () => {
+          timestamps.push(Date.now())
+          if (timestamps.length === 1) {
             return HttpResponse.json(
               { message: 'rate limited' },
-              { status: 429, headers: { 'Retry-After': '0' } }
+              { status: 429, headers: { 'Retry-After': '0.05' } }
             )
           }
-          if (calls === 2) {
+          if (timestamps.length === 2) {
             return HttpResponse.json(
               { message: 'bad gateway' },
               { status: 502, headers: { 'Retry-After': '0' } }
@@ -181,20 +181,60 @@ describe('request new', () => {
       )
 
       const res = await request<{ ok: boolean }>(client.config, url, {
-        method: 'POST',
         retries: 2,
       })
       expect(res).toEqual({ ok: true })
-      expect(calls).toBe(3)
+      expect(timestamps).toHaveLength(3)
+      expect(timestamps[1] - timestamps[0]).toBeGreaterThanOrEqual(40)
+    })
+
+    it('should not replay non-idempotent POST requests on 504 gateway timeout', async () => {
+      const url = `${client.config.apiUrl}/advanced/routes`
+      let calls = 0
+
+      server.use(
+        http.post(url, () => {
+          calls++
+          return HttpResponse.json(
+            { message: 'gateway timeout' },
+            { status: 504 }
+          )
+        })
+      )
+
+      await expect(
+        request(client.config, url, { method: 'POST', retries: 2 })
+      ).rejects.toBeInstanceOf(SDKError)
+      expect(calls).toBe(1)
+    })
+
+    it('should not retry early when Retry-After exceeds the max retry delay', async () => {
+      const url = `${client.config.apiUrl}/chains`
+      let calls = 0
+
+      server.use(
+        http.get(url, () => {
+          calls++
+          return HttpResponse.json(
+            { message: 'rate limited' },
+            { status: 429, headers: { 'Retry-After': '120' } }
+          )
+        })
+      )
+
+      await expect(
+        request(client.config, url, { retries: 2 })
+      ).rejects.toBeInstanceOf(SDKError)
+      expect(calls).toBe(1)
     })
 
     it('should cancel retry backoff immediately when aborted and preserve isAbortError', async () => {
-      const url = `${client.config.apiUrl}/advanced/routes`
+      const url = `${client.config.apiUrl}/chains`
       let calls = 0
       const controller = new AbortController()
 
       server.use(
-        http.post(url, () => {
+        http.get(url, () => {
           calls++
           setTimeout(() => controller.abort(), 10)
           return HttpResponse.json(
@@ -207,7 +247,6 @@ describe('request new', () => {
       const startedAt = Date.now()
       try {
         await request(client.config, url, {
-          method: 'POST',
           retries: 2,
           signal: controller.signal,
         })
@@ -218,6 +257,12 @@ describe('request new', () => {
         expect(calls).toBe(1)
         expect(Date.now() - startedAt).toBeLessThan(1000)
       }
+    })
+
+    it('should handle cyclic error.cause chains in isAbortError without overflowing', () => {
+      const cyclic: { name: string; cause?: unknown } = { name: 'Error' }
+      cyclic.cause = cyclic
+      expect(isAbortError(cyclic)).toBe(false)
     })
   })
 })
