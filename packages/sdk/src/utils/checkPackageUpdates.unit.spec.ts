@@ -84,6 +84,27 @@ describe('checkPackageUpdates', () => {
     expect(console.warn).not.toBeCalled()
   })
 
+  it('should abort fetch when the 5s timeout elapses', async () => {
+    vi.useFakeTimers()
+    let capturedSignal: AbortSignal | undefined
+    vi.spyOn(global, 'fetch').mockImplementation((_url, init) => {
+      capturedSignal = init?.signal ?? undefined
+      return new Promise((_resolve, reject) => {
+        capturedSignal?.addEventListener('abort', () =>
+          reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }))
+        )
+      })
+    })
+
+    const pending = checkPackageUpdates('@lifi/sdk', '1.0.0')
+    expect(capturedSignal?.aborted).toBe(false)
+    await vi.advanceTimersByTimeAsync(5000)
+    await pending
+    expect(capturedSignal?.aborted).toBe(true)
+    expect(console.warn).not.toBeCalled()
+    vi.useRealTimers()
+  })
+
   it('should compare semver versions numerically instead of lexicographically', () => {
     expect(isNewerVersion('4.10.0', '4.9.0')).toBe(true)
     expect(isNewerVersion('4.9.0', '4.10.0')).toBe(false)
@@ -91,6 +112,13 @@ describe('checkPackageUpdates', () => {
     expect(isNewerVersion('4.0.0-beta.11', '4.0.0')).toBe(false)
     expect(isNewerVersion('4.0.0-beta.12', '4.0.0-beta.2')).toBe(true)
     expect(isNewerVersion('4.0.0-beta.2', '4.0.0-beta.12')).toBe(false)
+    expect(
+      isNewerVersion(
+        '1.0.0-beta.9007199254740993',
+        '1.0.0-beta.9007199254740992'
+      )
+    ).toBe(true)
+    expect(isNewerVersion('5.0.0-beta..1', '4.0.0')).toBe(false)
     expect(isNewerVersion('4.0.0', '4.0.0')).toBe(false)
     expect(isNewerVersion('invalid', '4.0.0')).toBe(false)
   })

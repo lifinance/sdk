@@ -1,7 +1,8 @@
 import { name, version } from '../version.js'
 
 const VERSION_CHECK_TIMEOUT_MS = 5000
-const SEMVER_RE = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$/
+const SEMVER_RE =
+  /^v?(\d+)\.(\d+)\.(\d+)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
 
 interface ParsedSemver {
   major: number
@@ -49,7 +50,12 @@ const comparePrerelease = (a: string[], b: string[]): number => {
     const aNum = /^\d+$/.test(aPart)
     const bNum = /^\d+$/.test(bPart)
     if (aNum && bNum) {
-      return Number(aPart) - Number(bPart)
+      const aBig = BigInt(aPart)
+      const bBig = BigInt(bPart)
+      if (aBig !== bBig) {
+        return aBig < bBig ? -1 : 1
+      }
+      continue
     }
     if (aNum) {
       return -1
