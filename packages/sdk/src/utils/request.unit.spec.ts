@@ -89,6 +89,48 @@ describe('request new', () => {
     expect(response).toEqual(successResponse)
   })
 
+  it('should not mutate caller options or headers', async () => {
+    const url = `${client.config.apiUrl}/advanced/routes`
+    server.use(http.post(url, () => HttpResponse.json({ ok: true })))
+
+    const headers = Object.freeze({ 'x-custom': '1' })
+    const options: ExtendedRequestInit = Object.freeze({
+      method: 'POST',
+      headers,
+    })
+
+    const response = await request<{ ok: boolean }>(client.config, url, options)
+    expect(response).toEqual({ ok: true })
+    expect(options.retries).toBeUndefined()
+    expect(options.headers).toBe(headers)
+  })
+
+  it('should preserve Headers instance and tuple array headers', async () => {
+    const url = `${client.config.apiUrl}/advanced/routes`
+    let seenHeaders: Headers | undefined
+
+    server.use(
+      http.post(url, ({ request: req }) => {
+        seenHeaders = req.headers
+        return HttpResponse.json({ ok: true })
+      })
+    )
+
+    await request(client.config, url, {
+      method: 'POST',
+      headers: new Headers({ 'x-from-headers': 'yes' }),
+    })
+    expect(seenHeaders?.get('x-from-headers')).toBe('yes')
+    expect(seenHeaders?.get('x-lifi-integrator')).toBe(client.config.integrator)
+
+    await request(client.config, url, {
+      method: 'POST',
+      headers: [['x-from-tuple', 'tuple-val']],
+    })
+    expect(seenHeaders?.get('x-from-tuple')).toBe('tuple-val')
+    expect(seenHeaders?.get('x-lifi-integrator')).toBe(client.config.integrator)
+  })
+
   describe('when dealing with errors', () => {
     it('should throw an error if the Integrator property is missing from the config', async () => {
       const originalIntegrator = client.config.integrator
