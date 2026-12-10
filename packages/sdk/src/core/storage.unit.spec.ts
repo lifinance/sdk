@@ -28,43 +28,48 @@ describe('storage', () => {
       expect(createDefaultStorage()).toBeInstanceOf(InMemoryStorage)
     })
 
-    it('returns InMemoryStorage when localStorage.setItem throws QuotaExceededError', () => {
+    it('returns InMemoryStorage when localStorage.getItem throws SecurityError', () => {
       vi.stubGlobal('window', {
         localStorage: {
-          setItem: () => {
-            throw new DOMException('Quota exceeded', 'QuotaExceededError')
+          getItem: () => {
+            throw new DOMException('Access denied', 'SecurityError')
           },
+          setItem: vi.fn(),
           removeItem: vi.fn(),
-          getItem: vi.fn(),
         },
       })
 
       expect(createDefaultStorage()).toBeInstanceOf(InMemoryStorage)
     })
 
-    it('returns LocalStorageAdapter when localStorage is accessible and writable', () => {
-      const store = new Map<string, string>()
+    it('returns LocalStorageAdapter without mutating host keys even when quota is full', () => {
+      const store = new Map<string, string>([['existing', 'persisted']])
+      const setItem = vi.fn(() => {
+        throw new DOMException('Quota exceeded', 'QuotaExceededError')
+      })
+      const removeItem = vi.fn()
       vi.stubGlobal('window', {
         localStorage: {
           getItem: (key: string) => store.get(key) ?? null,
-          setItem: (key: string, value: string) => store.set(key, value),
-          removeItem: (key: string) => store.delete(key),
+          setItem,
+          removeItem,
         },
       })
 
       const storage = createDefaultStorage()
       expect(storage).toBeInstanceOf(LocalStorageAdapter)
-      expect(store.size).toBe(0)
+      expect(setItem).not.toHaveBeenCalled()
+      expect(removeItem).not.toHaveBeenCalled()
+      expect(storage.get('existing')).toBe('persisted')
     })
   })
 
   describe('LocalStorageAdapter', () => {
-    it('handles get/set/remove safely when localStorage throws', () => {
+    it('falls back to in-memory overlay when setItem or removeItem throws', () => {
+      const store = new Map<string, string>([['k', 'old']])
       vi.stubGlobal('window', {
         localStorage: {
-          getItem: () => {
-            throw new DOMException('Blocked', 'SecurityError')
-          },
+          getItem: (key: string) => store.get(key) ?? null,
           setItem: () => {
             throw new DOMException('Quota exceeded', 'QuotaExceededError')
           },
@@ -75,9 +80,28 @@ describe('storage', () => {
       })
 
       const adapter = new LocalStorageAdapter()
+      expect(adapter.get('k')).toBe('old')
+
+      adapter.set('k', 'new')
+      expect(adapter.get('k')).toBe('new')
+
+      adapter.remove('k')
       expect(adapter.get('k')).toBeNull()
-      expect(() => adapter.set('k', 'v')).not.toThrow()
-      expect(() => adapter.remove('k')).not.toThrow()
+    })
+
+    it('returns null when getItem throws SecurityError', () => {
+      vi.stubGlobal('window', {
+        localStorage: {
+          getItem: () => {
+            throw new DOMException('Blocked', 'SecurityError')
+          },
+          setItem: vi.fn(),
+          removeItem: vi.fn(),
+        },
+      })
+
+      const adapter = new LocalStorageAdapter()
+      expect(adapter.get('k')).toBeNull()
     })
   })
 })

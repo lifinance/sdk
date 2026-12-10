@@ -5,7 +5,14 @@ export interface SDKStorage {
 }
 
 export class LocalStorageAdapter implements SDKStorage {
+  // In-memory overlay for writes/removals that fail (e.g. QuotaExceededError).
+  // `null` acts as a tombstone when `removeItem` fails.
+  private fallback = new Map<string, string | null>()
+
   get(key: string): string | null {
+    if (this.fallback.has(key)) {
+      return this.fallback.get(key) ?? null
+    }
     try {
       return window.localStorage.getItem(key)
     } catch {
@@ -16,16 +23,18 @@ export class LocalStorageAdapter implements SDKStorage {
   set(key: string, value: string): void {
     try {
       window.localStorage.setItem(key, value)
+      this.fallback.delete(key)
     } catch {
-      // Ignore storage errors (e.g. QuotaExceededError, SecurityError)
+      this.fallback.set(key, value)
     }
   }
 
   remove(key: string): void {
     try {
       window.localStorage.removeItem(key)
+      this.fallback.delete(key)
     } catch {
-      // Ignore storage errors (e.g. SecurityError)
+      this.fallback.set(key, null)
     }
   }
 }
@@ -46,15 +55,14 @@ export class InMemoryStorage implements SDKStorage {
   }
 }
 
-const STORAGE_PROBE_KEY = '__lifi_storage_test__'
-
 export function createDefaultStorage(): SDKStorage {
   if (typeof window !== 'undefined') {
     try {
       const storage = window.localStorage
       if (storage) {
-        storage.setItem(STORAGE_PROBE_KEY, STORAGE_PROBE_KEY)
-        storage.removeItem(STORAGE_PROBE_KEY)
+        // Read-only probe: detects blocked storage (SecurityError) without
+        // mutating host origin keys or hiding existing keys when quota is full.
+        storage.getItem('')
         return new LocalStorageAdapter()
       }
     } catch {
