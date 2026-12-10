@@ -2,9 +2,6 @@ import type { SDKClient } from '@lifi/sdk'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getPublicClient } from './publicClient.js'
 
-// The module caches one client per chain id for the whole process, so each
-// test uses its own chain id.
-
 const RPC_URL = 'https://rpc.invalid'
 
 const chainFor = (id: number) => ({
@@ -89,5 +86,17 @@ describe('getPublicClient', () => {
 
     expect(publicClient.chain?.id).toBe(42161)
     expect(client.getRpcUrlsByChainId).toHaveBeenCalledTimes(2)
+  })
+
+  it('isolates cached public clients between distinct SDKClient instances', async () => {
+    const first = makeClient()
+    const second = makeClient()
+
+    const firstClient = await getPublicClient(first.sdkClient, 10)
+    const secondClient = await getPublicClient(second.sdkClient, 10)
+
+    expect(firstClient).not.toBe(secondClient)
+    expect(first.client.getChainById).toHaveBeenCalledTimes(1)
+    expect(second.client.getChainById).toHaveBeenCalledTimes(1)
   })
 })

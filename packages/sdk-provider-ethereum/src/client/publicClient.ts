@@ -5,10 +5,14 @@ import { type Chain, mainnet } from 'viem/chains'
 import { UNS_PROXY_READER_ADDRESSES } from '../actions/constants.js'
 import type { EthereumSDKProvider } from '../types.js'
 
-// One client per chain. The cache holds the build promise, not the client,
-// so concurrent first calls share one build: each extra client would keep
-// its own fallback ranking loop running.
-const publicClients = new Map<number, Promise<Client>>()
+// One client per (SDKClient, chainId). Scoped via WeakMap so distinct SDKClient
+// instances (with different rpcUrls or fallbackTransportConfig) do not share
+// cached viem clients, while concurrent first calls on the same client still
+// share one build (avoiding duplicate fallback ranking loops).
+const publicClientsByClient = new WeakMap<
+  object,
+  Map<number, Promise<Client>>
+>()
 
 /**
  * Get an instance of a provider for a specific chain
@@ -20,6 +24,12 @@ export const getPublicClient = (
   client: SDKClient,
   chainId: number
 ): Promise<Client> => {
+  const cacheKey: object = client.config ?? client
+  let publicClients = publicClientsByClient.get(cacheKey)
+  if (!publicClients) {
+    publicClients = new Map<number, Promise<Client>>()
+    publicClientsByClient.set(cacheKey, publicClients)
+  }
   let publicClient = publicClients.get(chainId)
   if (!publicClient) {
     // A failed build is removed, so the next call builds again.
