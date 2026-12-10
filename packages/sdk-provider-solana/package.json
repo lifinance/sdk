@@ -44,14 +44,17 @@
     "check:circular-deps-graph": "../../scripts/circular-deps-graph.sh",
     "watch": "tsdown --watch"
   },
+  "peerDependencies": {
+    "@lifi/sdk": "workspace:^"
+  },
   "dependencies": {
-    "@lifi/sdk": "workspace:*",
     "@solana/kit": "^8.6.0",
     "@solana/wallet-standard-features": "^1.5.0",
     "@wallet-standard/base": "^1.1.1"
   },
   "devDependencies": {
     "@lifi/data-types": "^8.0.0",
+    "@lifi/sdk": "workspace:*",
     "@vitest/coverage-v8": "^5.1.2",
     "cpy-cli": "^7.0.0",
     "typescript": "^7.0.2",

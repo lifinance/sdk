@@ -281,9 +281,6 @@ importers:
       '@bitcoinerlab/secp256k1':
         specifier: ^2.0.0
         version: 2.0.0
-      '@lifi/sdk':
-        specifier: workspace:*
-        version: link:../sdk
       bech32:
         specifier: ^2.0.0
         version: 2.0.0
@@ -294,6 +291,9 @@ importers:
       '@lifi/data-types':
         specifier: ^8.0.0
         version: 8.0.0
+      '@lifi/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       '@vitest/coverage-v8':
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
@@ -309,9 +309,6 @@ importers:
 
   packages/sdk-provider-ethereum:
     dependencies:
-      '@lifi/sdk':
-        specifier: workspace:*
-        version: link:../sdk
       viem:
         specifier: ^2.58.8
         version: 2.58.8(typescript@7.0.2)
@@ -319,6 +316,9 @@ importers:
       '@lifi/data-types':
         specifier: ^8.0.0
         version: 8.0.0
+      '@lifi/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -337,9 +337,6 @@ importers:
 
   packages/sdk-provider-solana:
     dependencies:
-      '@lifi/sdk':
-        specifier: workspace:*
-        version: link:../sdk
       '@solana/kit':
         specifier: ^8.6.0
         version: 8.6.0(typescript@7.0.2)
@@ -353,6 +350,9 @@ importers:
       '@lifi/data-types':
         specifier: ^8.0.0
         version: 8.0.0
+      '@lifi/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       '@vitest/coverage-v8':
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
@@ -368,9 +368,6 @@ importers:
 
   packages/sdk-provider-stellar:
     dependencies:
-      '@lifi/sdk':
-        specifier: workspace:*
-        version: link:../sdk
       '@stellar/stellar-sdk':
         specifier: ^17.4.0
         version: 17.4.0(debug@4.4.3)
@@ -378,6 +375,9 @@ importers:
       '@lifi/data-types':
         specifier: ^8.0.0
         version: 8.0.0
+      '@lifi/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       '@vitest/coverage-v8':
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
@@ -393,9 +393,6 @@ importers:
 
   packages/sdk-provider-sui:
     dependencies:
-      '@lifi/sdk':
-        specifier: workspace:*
-        version: link:../sdk
       '@mysten/sui':
         specifier: ^3.0.1
         version: 3.0.1(typescript@7.0.2)
@@ -403,6 +400,9 @@ importers:
       '@lifi/data-types':
         specifier: ^8.0.0
         version: 8.0.0
+      '@lifi/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       '@vitest/coverage-v8':
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
@@ -418,9 +418,6 @@ importers:
 
   packages/sdk-provider-tron:
     dependencies:
-      '@lifi/sdk':
-        specifier: workspace:*
-        version: link:../sdk
       '@tronweb3/tronwallet-abstract-adapter':
         specifier: ^1.3.0
         version: 1.3.0(debug@4.4.3)
@@ -428,6 +425,9 @@ importers:
         specifier: ^6.5.2
         version: 6.5.2(debug@4.4.3)
     devDependencies:
+      '@lifi/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       '@vitest/coverage-v8':
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
@@ -446,9 +446,6 @@ importers:
 
   packages/sdk-provider-zcash:
     dependencies:
-      '@lifi/sdk':
-        specifier: workspace:*
-        version: link:../sdk
       '@noble/hashes':
         specifier: ^2.4.0
         version: 2.4.0
@@ -456,6 +453,9 @@ importers:
         specifier: ^2.4.0
         version: 2.4.0
     devDependencies:
+      '@lifi/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       '@vitest/coverage-v8':
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)

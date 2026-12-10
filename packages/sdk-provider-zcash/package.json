@@ -43,12 +43,15 @@
     "check:circular-deps-graph": "../../scripts/circular-deps-graph.sh",
     "watch": "tsdown --watch"
   },
+  "peerDependencies": {
+    "@lifi/sdk": "workspace:^"
+  },
   "dependencies": {
-    "@lifi/sdk": "workspace:*",
     "@noble/hashes": "^2.4.0",
     "@scure/base": "^2.4.0"
   },
   "devDependencies": {
+    "@lifi/sdk": "workspace:*",
     "@vitest/coverage-v8": "^5.1.2",
     "cpy-cli": "^7.0.0",
     "typescript": "^7.0.2",

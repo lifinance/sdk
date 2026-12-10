@@ -4,8 +4,8 @@ This file gives guidance to AI coding agents that work in this repository.
 
 ## Project
 TypeScript monorepo (pnpm workspaces) with 8 packages under `packages/`. `@lifi/sdk`
-is the hub; each provider depends on it via `workspace:*` as a **regular** dependency
-(not peer), which resolves to the exact pinned version in published tarballs.
+is the hub; each provider declares it in `peerDependencies` via `workspace:^` (and
+`devDependencies` via `workspace:*` for local workspace resolution).
 
 ## Build
 - `pnpm build` runs all packages in parallel — no dependency ordering needed
