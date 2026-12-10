@@ -6,6 +6,7 @@ import type { HTTPError } from '../errors/httpError.js'
 import { SDKError } from '../errors/SDKError.js'
 import type { ExtendedRequestInit } from '../types/request.js'
 import { version } from '../version.js'
+import { isAbortError } from './abort.js'
 import { request } from './request.js'
 
 describe('request new', () => {
@@ -153,6 +154,69 @@ describe('request new', () => {
       } catch (e) {
         expect((e as SDKError).name).toEqual('SDKError')
         expect(((e as SDKError).cause as HTTPError).status).toEqual(500)
+      }
+    })
+
+    it('should retry transient 502/503/504 and 429 responses and honor Retry-After', async () => {
+      const url = `${client.config.apiUrl}/advanced/routes`
+      let calls = 0
+
+      server.use(
+        http.post(url, () => {
+          calls++
+          if (calls === 1) {
+            return HttpResponse.json(
+              { message: 'rate limited' },
+              { status: 429, headers: { 'Retry-After': '0' } }
+            )
+          }
+          if (calls === 2) {
+            return HttpResponse.json(
+              { message: 'bad gateway' },
+              { status: 502, headers: { 'Retry-After': '0' } }
+            )
+          }
+          return HttpResponse.json({ ok: true })
+        })
+      )
+
+      const res = await request<{ ok: boolean }>(client.config, url, {
+        method: 'POST',
+        retries: 2,
+      })
+      expect(res).toEqual({ ok: true })
+      expect(calls).toBe(3)
+    })
+
+    it('should cancel retry backoff immediately when aborted and preserve isAbortError', async () => {
+      const url = `${client.config.apiUrl}/advanced/routes`
+      let calls = 0
+      const controller = new AbortController()
+
+      server.use(
+        http.post(url, () => {
+          calls++
+          setTimeout(() => controller.abort(), 10)
+          return HttpResponse.json(
+            { message: 'service unavailable' },
+            { status: 503, headers: { 'Retry-After': '10' } }
+          )
+        })
+      )
+
+      const startedAt = Date.now()
+      try {
+        await request(client.config, url, {
+          method: 'POST',
+          retries: 2,
+          signal: controller.signal,
+        })
+        expect.unreachable('should have rejected on abort')
+      } catch (error) {
+        expect(error).toBeInstanceOf(SDKError)
+        expect(isAbortError(error)).toBe(true)
+        expect(calls).toBe(1)
+        expect(Date.now() - startedAt).toBeLessThan(1000)
       }
     })
   })
