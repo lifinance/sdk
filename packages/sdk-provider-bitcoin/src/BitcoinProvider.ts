@@ -33,6 +33,7 @@ export function BitcoinProvider(
       const executor = new BitcoinStepExecutor({
         client: walletClient,
         routeId: options.routeId,
+        sdkClient: options.sdkClient,
         executionOptions: {
           ...options.executionOptions,
         },

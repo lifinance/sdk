@@ -8,7 +8,7 @@ import type {
   SDKClient,
   SDKProvider,
 } from '../types/core.js'
-import { executionState } from './executionState.js'
+import { getExecutionState } from './executionState.js'
 import { prepareRestart } from './prepareRestart.js'
 
 /**
@@ -24,18 +24,19 @@ export const executeRoute = async (
   route: Route,
   executionOptions?: ExecutionOptions
 ): Promise<RouteExtended> => {
+  const state = getExecutionState(client)
   // Deep clone to prevent side effects
   const clonedRoute = structuredClone<Route>(route)
 
-  let executionPromise = executionState.get(clonedRoute.id)?.promise
+  let executionPromise = state.get(clonedRoute.id)?.promise
   // Check if route is already running
   if (executionPromise) {
     return executionPromise
   }
 
-  executionState.create({ route: clonedRoute, executionOptions })
+  state.create({ route: clonedRoute, executionOptions })
   executionPromise = executeSteps(client, clonedRoute)
-  executionState.update({
+  state.update({
     route: clonedRoute,
     promise: executionPromise,
   })
@@ -56,7 +57,8 @@ export const resumeRoute = async (
   route: Route,
   executionOptions?: ExecutionOptions
 ): Promise<RouteExtended> => {
-  const execution = executionState.get(route.id)
+  const state = getExecutionState(client)
+  const execution = state.get(route.id)
 
   if (execution) {
     const executionHalted = execution.executors.some(
@@ -64,7 +66,7 @@ export const resumeRoute = async (
     )
     if (!executionHalted) {
       // Check if we want to resume route execution in the background
-      updateRouteExecution(route, {
+      updateRouteExecution(client, route, {
         executeInBackground: executionOptions?.executeInBackground,
       })
       if (!execution.promise) {
@@ -88,16 +90,17 @@ export const resumeRoute = async (
  * keeps going until its step ends; it must not stop or delete a newer
  * execution of the same route.
  */
-const ownsExecution = (route: RouteExtended): boolean =>
-  executionState.get(route.id)?.route === route
+const ownsExecution = (client: SDKClient, route: RouteExtended): boolean =>
+  getExecutionState(client).get(route.id)?.route === route
 
 const executeSteps = async (
   client: SDKClient,
   route: RouteExtended
 ): Promise<RouteExtended> => {
+  const state = getExecutionState(client)
   // Loop over steps and execute them
   for (let index = 0; index < route.steps.length; index++) {
-    const execution = executionState.get(route.id)
+    const execution = state.get(route.id)
     // Check if execution has stopped in the meantime. A newer execution of the
     // same route id is not ours, also when our executor ignored the stop.
     if (!execution || execution.route !== route) {
@@ -140,15 +143,16 @@ const executeSteps = async (
       const stepExecutor = await provider.getStepExecutor({
         routeId: route.id,
         executionOptions: execution.executionOptions,
+        sdkClient: client,
       })
       // A stop during the await did not reach this executor, and a newer
       // execution of the route may run now: do not start the step.
-      if (!ownsExecution(route)) {
+      if (!ownsExecution(client, route)) {
         return route
       }
       // In flight until the step settles, the retry included: a stop keeps
       // the records a late write of this run needs (`executionState`).
-      executionState.retain(route.id)
+      state.retain(route.id)
       // Taken from this execution, not looked up again for the retry: a
       // newer execution of the route id has its own.
       const { signal } = execution.abortController
@@ -158,7 +162,7 @@ const executeSteps = async (
 
         // Check if we want to execute this step in the background
         if (execution.executionOptions) {
-          updateRouteExecution(route, execution.executionOptions)
+          updateRouteExecution(client, route, execution.executionOptions)
         }
 
         try {
@@ -187,12 +191,15 @@ const executeSteps = async (
           }
         }
       } finally {
-        executionState.release(route.id)
+        state.release(route.id)
       }
 
       // We may reach this point if user interaction isn't allowed. We want to stop execution until we resume it
-      if (executedStep.execution?.status !== 'DONE' && ownsExecution(route)) {
-        stopRouteExecution(route)
+      if (
+        executedStep.execution?.status !== 'DONE' &&
+        ownsExecution(client, route)
+      ) {
+        stopRouteExecution(client, route)
       }
 
       // Execution stopped during the current step, we don't want to continue to the next step so we return already
@@ -200,30 +207,32 @@ const executeSteps = async (
         return route
       }
     } catch (e) {
-      if (ownsExecution(route)) {
-        stopRouteExecution(route)
+      if (ownsExecution(client, route)) {
+        stopRouteExecution(client, route)
       }
       throw e
     }
   }
 
   // Clean up after the execution
-  if (ownsExecution(route)) {
-    executionState.delete(route.id)
+  if (ownsExecution(client, route)) {
+    state.delete(route.id)
   }
   return route
 }
 
 /**
  * Updates route execution to background or foreground state.
+ * @param client - The SDK client.
  * @param route - A route that is currently in execution.
  * @param options - An object with execution settings.
  */
 export const updateRouteExecution = (
+  client: SDKClient,
   route: Route,
   options: ExecutionOptions
 ): void => {
-  const execution = executionState.get(route.id)
+  const execution = getExecutionState(client).get(route.id)
   if (!execution) {
     return
   }
@@ -245,11 +254,13 @@ export const updateRouteExecution = (
 
 /**
  * Stops the execution of an active route.
+ * @param client - The SDK client.
  * @param route - A route that is currently in execution.
  * @returns The stopped route.
  */
-export const stopRouteExecution = (route: Route): Route => {
-  const execution = executionState.get(route.id)
+export const stopRouteExecution = (client: SDKClient, route: Route): Route => {
+  const state = getExecutionState(client)
+  const execution = state.get(route.id)
   if (!execution) {
     return route
   }
@@ -261,7 +272,7 @@ export const stopRouteExecution = (route: Route): Route => {
       allowExecution: false,
     })
   }
-  executionState.delete(route.id)
+  state.delete(route.id)
   // The abort can run before or after the two steps above: its listeners
   // only clear timers, drop the shared poll and reject promises, and the
   // tasks handle the rejections after this function returns. The
@@ -274,19 +285,24 @@ export const stopRouteExecution = (route: Route): Route => {
 
 /**
  * Get the list of active routes.
+ * @param client - The SDK client.
  * @returns A list of routes.
  */
-export const getActiveRoutes = (): RouteExtended[] => {
-  return Object.values(executionState.state)
+export const getActiveRoutes = (client: SDKClient): RouteExtended[] => {
+  return Object.values(getExecutionState(client).state)
     .map((dict) => dict?.route)
     .filter(Boolean) as RouteExtended[]
 }
 
 /**
  * Return the current route information for given route. The route has to be active.
+ * @param client - The SDK client.
  * @param routeId - A route id.
  * @returns The updated route.
  */
-export const getActiveRoute = (routeId: string): RouteExtended | undefined => {
-  return executionState.get(routeId)?.route
+export const getActiveRoute = (
+  client: SDKClient,
+  routeId: string
+): RouteExtended | undefined => {
+  return getExecutionState(client).get(routeId)?.route
 }

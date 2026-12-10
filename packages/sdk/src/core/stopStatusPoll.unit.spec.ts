@@ -21,7 +21,7 @@ import {
   stopRouteExecution,
 } from './execution.js'
 import { buildRouteObject, buildStepObject } from './execution.unit.mock.js'
-import { executionState } from './executionState.js'
+import { getExecutionState } from './executionState.js'
 import { TaskPipeline } from './TaskPipeline.js'
 import {
   TRANSACTION_HASH_OBSERVERS,
@@ -226,7 +226,7 @@ const observe = (promise: Promise<RouteExtended>): Outcome => {
 const advance = (ms: number): Promise<unknown> =>
   vi.advanceTimersByTimeAsync(ms)
 
-const startedRoutes: RouteExtended[] = []
+const startedRoutes: Array<{ client: SDKClient; route: RouteExtended }> = []
 
 /** Runs `route` until it polls; the poll asked `/status` four times. */
 const startPolling = async (
@@ -234,7 +234,7 @@ const startPolling = async (
   route: RouteExtended,
   updateRouteHook: (route: RouteExtended) => void
 ): Promise<Outcome> => {
-  startedRoutes.push(route)
+  startedRoutes.push({ client, route })
   const run = observe(executeRoute(client, route, { updateRouteHook }))
   await advance(3 * INTERVAL)
   return run
@@ -250,8 +250,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  for (const route of startedRoutes.splice(0)) {
-    stopRouteExecution(route)
+  for (const { client, route } of startedRoutes.splice(0)) {
+    stopRouteExecution(client, route)
   }
   vi.unstubAllGlobals()
   vi.useRealTimers()
@@ -262,12 +262,13 @@ describe('the /status poll of a stopped route', () => {
     const txHash = `0x${nextId()}`
     wallet.mockResolvedValue(txHash)
     const route = buildRoute()
+    const client = buildClient()
 
-    const run = await startPolling(buildClient(), route, vi.fn())
+    const run = await startPolling(client, route, vi.fn())
     expect(statusRequests()).toBe(4)
     expect(TRANSACTION_HASH_OBSERVERS[txHash]).toBeDefined()
 
-    stopRouteExecution(route)
+    stopRouteExecution(client, route)
     const atStop = statusRequests()
     await advance(HOUR)
 
@@ -279,10 +280,11 @@ describe('the /status poll of a stopped route', () => {
     expect(run.settled).toBe(true)
     expect(run.error).toBeUndefined()
     expect(swapOf(run.value!)).toMatchObject({ status: 'PENDING', txHash })
-    expect(executionState.state[route.id]).toBeUndefined()
-    expect(executionState.starts[route.id]).toBeUndefined()
-    expect(executionState.ended[route.id]).toBeUndefined()
-    expect(executionState.inFlight[route.id]).toBeUndefined()
+    const state = getExecutionState(client)
+    expect(state.state[route.id]).toBeUndefined()
+    expect(state.starts[route.id]).toBeUndefined()
+    expect(state.ended[route.id]).toBeUndefined()
+    expect(state.inFlight[route.id]).toBeUndefined()
   })
 
   it('ends after the stop also when the step runs again after ExecuteStepRetryError', async () => {
@@ -290,11 +292,12 @@ describe('the /status poll of a stopped route', () => {
     wallet.mockResolvedValue(txHash)
     retryFirstAttempt = true
     const route = buildRoute()
+    const client = buildClient()
 
-    const run = await startPolling(buildClient(), route, vi.fn())
+    const run = await startPolling(client, route, vi.fn())
     expect(statusRequests()).toBe(4)
 
-    stopRouteExecution(route)
+    stopRouteExecution(client, route)
     const atStop = statusRequests()
     await advance(HOUR)
 
@@ -310,13 +313,14 @@ describe('the /status poll of a stopped route', () => {
     wallet.mockResolvedValue(txHash)
     const route = buildRoute()
     const { updateRouteHook, last } = storeRoute()
+    const client = buildClient()
 
-    const run = await startPolling(buildClient(), route, updateRouteHook)
+    const run = await startPolling(client, route, updateRouteHook)
     const callsAtStop = updateRouteHook.mock.calls.length
     const storedAtStop = last()
     expect(swapOf(storedAtStop)).toMatchObject({ status: 'PENDING', txHash })
 
-    stopRouteExecution(route)
+    stopRouteExecution(client, route)
     await advance(HOUR)
 
     expect(run.settled).toBe(true)
@@ -331,17 +335,14 @@ describe('the /status poll of a stopped route', () => {
     wallet.mockResolvedValue(txHash)
     const route = buildRoute()
     const { updateRouteHook, last } = storeRoute()
+    const client = buildClient(() => new RethrowingWaitTask())
 
-    const run = await startPolling(
-      buildClient(() => new RethrowingWaitTask()),
-      route,
-      updateRouteHook
-    )
+    const run = await startPolling(client, route, updateRouteHook)
     const callsAtStop = updateRouteHook.mock.calls.length
     const storedAtStop = last()
     expect(swapOf(storedAtStop)).toMatchObject({ status: 'PENDING', txHash })
 
-    stopRouteExecution(route)
+    stopRouteExecution(client, route)
     await advance(HOUR)
 
     // The executor writes FAILED without `txFinal`; the stopped status
@@ -362,7 +363,7 @@ describe('the /status poll of a stopped route', () => {
     const client = buildClient()
 
     await startPolling(client, route, updateRouteHook)
-    stopRouteExecution(route)
+    stopRouteExecution(client, route)
     await advance(HOUR)
     expect(TRANSACTION_HASH_OBSERVERS[txHash]).toBeUndefined()
 
@@ -374,8 +375,7 @@ describe('the /status poll of a stopped route', () => {
         updateRouteHook: resumedStore.updateRouteHook,
       })
     )
-    startedRoutes.push(route)
-    // Shorter than the interval: only a new poll asks at once.
+    startedRoutes.push({ client, route })
     await advance(INTERVAL / 5)
 
     expect(statusRequests()).toBe(atResume + 1)
@@ -408,7 +408,7 @@ describe('the /status poll of a stopped route', () => {
     // One shared poll: one request per interval.
     expect(statusRequests()).toBe(7)
 
-    stopRouteExecution(routeA)
+    stopRouteExecution(client, routeA)
     const atStopA = statusRequests()
     await advance(4 * INTERVAL)
 
@@ -417,7 +417,7 @@ describe('the /status poll of a stopped route', () => {
     expect(runB.settled).toBe(false)
     expect(TRANSACTION_HASH_OBSERVERS[txHash]).toBeDefined()
 
-    stopRouteExecution(routeB)
+    stopRouteExecution(client, routeB)
     const atStopB = statusRequests()
     await advance(HOUR)
 
@@ -436,7 +436,7 @@ describe('the /status poll of a stopped route', () => {
 
     const runA = await startPolling(client, routeA, vi.fn())
     const runB = await startPolling(client, routeB, vi.fn())
-    stopRouteExecution(routeA)
+    stopRouteExecution(client, routeA)
     await advance(INTERVAL)
     expect(runA.settled).toBe(true)
 
@@ -460,7 +460,8 @@ describe('the /status poll of a stopped route', () => {
       const txHash = `0x${nextId()}`
       wallet.mockResolvedValue(txHash)
       const route = buildRoute()
-      startedRoutes.push(route)
+      const client = buildClient()
+      startedRoutes.push({ client, route })
       const { updateRouteHook, last } = storeRoute()
       let answerLate!: (response: Response) => void
       const lateAnswer = new Promise<Response>((resolve) => {
@@ -481,9 +482,7 @@ describe('the /status poll of a stopped route', () => {
         return lateAnswer
       }
 
-      const run = observe(
-        executeRoute(buildClient(), route, { updateRouteHook })
-      )
+      const run = observe(executeRoute(client, route, { updateRouteHook }))
       // Shorter than the interval: the first request is in flight.
       await advance(1)
       expect(statusRequests()).toBe(1)
@@ -491,7 +490,7 @@ describe('the /status poll of a stopped route', () => {
       const storedAtStop = last()
       expect(swapOf(storedAtStop)).toMatchObject({ status: 'PENDING', txHash })
 
-      stopRouteExecution(route)
+      stopRouteExecution(client, route)
       expect(requestSignal?.aborted).toBe(true)
       await advance(0)
 
@@ -513,7 +512,7 @@ describe('the /status poll of a stopped route', () => {
       expect(updateRouteHook).toHaveBeenCalledTimes(callsAtStop)
       expect(last()).toEqual(storedAtStop)
       expect(TRANSACTION_HASH_OBSERVERS[txHash]).toBeUndefined()
-      expect(executionState.inFlight[route.id]).toBeUndefined()
+      expect(getExecutionState(client).inFlight[route.id]).toBeUndefined()
     }
   )
 
@@ -526,16 +525,16 @@ describe('the /status poll of a stopped route', () => {
       })
     )
     const route = buildRoute()
-    startedRoutes.push(route)
-    const { updateRouteHook, last } = storeRoute()
     const client = buildClient()
+    startedRoutes.push({ client, route })
+    const { updateRouteHook, last } = storeRoute()
 
     const run = observe(executeRoute(client, route, { updateRouteHook }))
     await advance(1)
     expect(wallet).toHaveBeenCalledTimes(1)
 
     // The stop comes while the wallet is open; then the wallet sends.
-    stopRouteExecution(route)
+    stopRouteExecution(client, route)
     sign(txHash)
     await advance(HOUR)
 
@@ -576,13 +575,14 @@ describe('the /status poll of a running route', () => {
     answer = failed
     const route = buildRoute()
     const { updateRouteHook, last } = storeRoute()
+    const client = buildClient()
 
-    const run = await startPolling(buildClient(), route, updateRouteHook)
+    const run = await startPolling(client, route, updateRouteHook)
     await advance(HOUR)
 
     expect(statusRequests()).toBe(4 + HOUR / INTERVAL)
     expect(run.settled).toBe(false)
-    expect(getActiveRoute(route.id)).toBeDefined()
+    expect(getActiveRoute(client, route.id)).toBeDefined()
     expect(last().steps[0].execution?.status).toBe('PENDING')
     expect(swapOf(last())).toMatchObject({ status: 'PENDING', txHash })
     expect(TRANSACTION_HASH_OBSERVERS[txHash]).toBeDefined()

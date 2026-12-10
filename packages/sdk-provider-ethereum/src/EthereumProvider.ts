@@ -45,6 +45,7 @@ export function EthereumProvider(
         switchChain: _options.switchChain,
         disableMessageSigning: _options.disableMessageSigning,
         routeId: options.routeId,
+        sdkClient: options.sdkClient,
         executionOptions: {
           ...options.executionOptions,
         },

@@ -26,7 +26,7 @@ import {
   buildStepObject,
   SOME_DATE,
 } from './execution.unit.mock.js'
-import { executionState } from './executionState.js'
+import { getExecutionState } from './executionState.js'
 import { TaskPipeline } from './TaskPipeline.js'
 import {
   assertNoOpenTransaction,
@@ -51,7 +51,7 @@ class TestStepExecutor extends BaseStepExecutor {
       error: Error
     ) => Promise<SDKError | ExecuteStepRetryError>
   ) {
-    super({ routeId })
+    super({ routeId, sdkClient: client })
   }
 
   override createContext = async (
@@ -75,7 +75,7 @@ const setup = (swap: { txHash?: string }) => {
   const swapAction = step.execution!.actions.find((a) => a.type === 'SWAP')!
   swapAction.txHash = swap.txHash
   const route = buildRouteObject({ step })
-  executionState.create({
+  getExecutionState(client).create({
     route,
     executionOptions: { updateRouteHook: vi.fn() },
   })
@@ -299,7 +299,7 @@ class GatedStepExecutor extends BaseStepExecutor {
     routeId: string,
     private readonly task: BaseStepExecutionTask
   ) {
-    super({ routeId })
+    super({ routeId, sdkClient: client })
   }
 
   override createContext = async (
@@ -322,7 +322,8 @@ describe('BaseStepExecutor after stopRouteExecution', () => {
     running: Promise<unknown>
   } => {
     const { step, route } = setup(swap)
-    const execution = executionState.get(route.id)!
+    const state = getExecutionState(client)
+    const execution = state.get(route.id)!
     const hook = execution.executionOptions!.updateRouteHook as Mock
     const gate = Promise.withResolvers<void>()
     const executor = new GatedStepExecutor(
@@ -331,12 +332,12 @@ describe('BaseStepExecutor after stopRouteExecution', () => {
     )
     execution.executors.push(executor)
     // In flight until the step settles, as `executeSteps` counts it.
-    executionState.retain(route.id)
+    state.retain(route.id)
     const running = executor
       .executeStep(client, step)
       .catch((e) => e)
-      .finally(() => executionState.release(route.id))
-    stopRouteExecution(route)
+      .finally(() => state.release(route.id))
+    stopRouteExecution(client, route)
     return { hook, release: () => gate.resolve(), running }
   }
 

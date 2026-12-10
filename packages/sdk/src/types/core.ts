@@ -153,6 +153,7 @@ export interface SDKClient {
 export interface StepExecutorOptions {
   routeId: string
   executionOptions?: ExecutionOptions
+  sdkClient?: SDKClient
 }
 
 export interface InteractionSettings {

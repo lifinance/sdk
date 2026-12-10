@@ -70,6 +70,7 @@ export function StellarProvider(
         networkPassphrase:
           _options.networkPassphrase ?? wallet.networkPassphrase,
         routeId: options.routeId,
+        sdkClient: options.sdkClient,
         executionOptions: { ...options.executionOptions },
       })
     },

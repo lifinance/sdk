@@ -1,6 +1,7 @@
 import type {
   ExecutionOptions,
   RouteExtended,
+  SDKClient,
   StepExecutor,
   UpdateRouteHook,
 } from '../types/core.js'
@@ -25,7 +26,7 @@ interface EndedExecution {
   updateRouteHook?: UpdateRouteHook
 }
 
-interface ExecutionState {
+export interface ExecutionState {
   state: Partial<Record<string, ExecutionData>>
   /**
    * The start number of the last execution per route id. Survives `delete`
@@ -60,72 +61,91 @@ interface ExecutionState {
  * twice, so a route id whose records were freed and that started again never
  * shows the number a stopped run took at its stop.
  */
-let lastStart = 0
+export const createExecutionState = (): ExecutionState => {
+  let lastStart = 0
 
-export const executionState: ExecutionState = {
-  state: {},
-  starts: {},
-  ended: {},
-  inFlight: {},
-  get(routeId: string) {
-    return this.state[routeId]
-  },
-  create(params) {
-    lastStart += 1
-    this.starts[params.route.id] = lastStart
-    this.state[params.route.id] = {
-      ...this.state[params.route.id],
-      ...params,
-      executors: this.state[params.route.id]?.executors ?? [],
-      abortController: new AbortController(),
-    }
-    return this.state[params.route.id]!
-  },
-  update(state) {
-    if (this.state[state.route.id]) {
-      this.state[state.route.id] = {
-        ...this.state[state.route.id]!,
-        ...state,
+  return {
+    state: {},
+    starts: {},
+    ended: {},
+    inFlight: {},
+    get(routeId: string) {
+      return this.state[routeId]
+    },
+    create(params) {
+      lastStart += 1
+      this.starts[params.route.id] = lastStart
+      this.state[params.route.id] = {
+        ...this.state[params.route.id],
+        ...params,
+        executors: this.state[params.route.id]?.executors ?? [],
+        abortController: new AbortController(),
       }
-    }
-  },
-  delete(routeId) {
-    const data = this.state[routeId]
-    delete this.state[routeId]
-    // No run of the route is in flight, so no stopped run can write late:
-    // nothing is kept. (A normal finish releases its run before its delete.)
-    if (!this.inFlight[routeId]) {
-      delete this.starts[routeId]
-      delete this.ended[routeId]
-      return
-    }
-    if (data) {
-      this.ended[routeId] = {
-        route: data.route,
-        updateRouteHook: data.executionOptions?.updateRouteHook,
+      return this.state[params.route.id]!
+    },
+    update(state) {
+      if (this.state[state.route.id]) {
+        this.state[state.route.id] = {
+          ...this.state[state.route.id]!,
+          ...state,
+        }
       }
-    }
-  },
-  retain(routeId) {
-    this.inFlight[routeId] = (this.inFlight[routeId] ?? 0) + 1
-  },
-  release(routeId) {
-    const count = (this.inFlight[routeId] ?? 0) - 1
-    if (count > 0) {
-      this.inFlight[routeId] = count
-      return
-    }
-    delete this.inFlight[routeId]
-    // A running execution keeps its records until its own `delete`.
-    if (!this.state[routeId]) {
-      delete this.starts[routeId]
-      delete this.ended[routeId]
-    }
-  },
-  startCount(routeId: string): number {
-    return this.starts[routeId] ?? 0
-  },
-  lastEnded(routeId: string): EndedExecution | undefined {
-    return this.ended[routeId]
-  },
+    },
+    delete(routeId) {
+      const data = this.state[routeId]
+      delete this.state[routeId]
+      // No run of the route is in flight, so no stopped run can write late:
+      // nothing is kept. (A normal finish releases its run before its delete.)
+      if (!this.inFlight[routeId]) {
+        delete this.starts[routeId]
+        delete this.ended[routeId]
+        return
+      }
+      if (data) {
+        this.ended[routeId] = {
+          route: data.route,
+          updateRouteHook: data.executionOptions?.updateRouteHook,
+        }
+      }
+    },
+    retain(routeId) {
+      this.inFlight[routeId] = (this.inFlight[routeId] ?? 0) + 1
+    },
+    release(routeId) {
+      const count = (this.inFlight[routeId] ?? 0) - 1
+      if (count > 0) {
+        this.inFlight[routeId] = count
+        return
+      }
+      delete this.inFlight[routeId]
+      // A running execution keeps its records until its own `delete`.
+      if (!this.state[routeId]) {
+        delete this.starts[routeId]
+        delete this.ended[routeId]
+      }
+    },
+    startCount(routeId: string): number {
+      return this.starts[routeId] ?? 0
+    },
+    lastEnded(routeId: string): EndedExecution | undefined {
+      return this.ended[routeId]
+    },
+  }
+}
+
+export const executionState: ExecutionState = createExecutionState()
+
+const executionStatesByClient = new WeakMap<object, ExecutionState>()
+
+export const getExecutionState = (client?: SDKClient): ExecutionState => {
+  if (!client) {
+    return executionState
+  }
+  const key: object = client.config ?? client
+  let state = executionStatesByClient.get(key)
+  if (!state) {
+    state = createExecutionState()
+    executionStatesByClient.set(key, state)
+  }
+  return state
 }

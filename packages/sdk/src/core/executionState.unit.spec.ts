@@ -14,18 +14,25 @@ import {
   buildStepObject,
   SOME_DATE,
 } from './execution.unit.mock.js'
-import { executionState } from './executionState.js'
+import {
+  type ExecutionState,
+  executionState,
+  getExecutionState,
+} from './executionState.js'
 import { StatusManager } from './StatusManager.js'
 import { CLEARED_TRANSACTION_FIELDS } from './transactionState.js'
 
 const RECORDS = ['state', 'starts', 'ended', 'inFlight'] as const
 
 /** How many of `routeIds` each `executionState` record still holds. */
-const heldRecords = (routeIds: string[]): Partial<Record<string, number>> => {
+const heldRecords = (
+  routeIds: string[],
+  state: ExecutionState = executionState
+): Partial<Record<string, number>> => {
   const held: Partial<Record<string, number>> = {}
   for (const name of RECORDS) {
     const count = routeIds.filter((routeId) =>
-      Object.hasOwn(executionState[name], routeId)
+      Object.hasOwn(state[name], routeId)
     ).length
     if (count > 0) {
       held[name] = count
@@ -191,26 +198,33 @@ describe('the lifetime of executionState records', () => {
     const runs = Array.from({ length: 50 }, (_, index) => {
       const route = routeWithId(`stopped-${index}`)
       const held = heldExecutor()
+      const client = clientWith(held.executor)
       return {
+        client,
         route,
         held,
-        run: executeRoute(clientWith(held.executor), route),
+        run: executeRoute(client, route),
       }
     })
-    const ids = runs.map(({ route }) => route.id)
     await Promise.all(runs.map(({ held }) => held.entered))
 
-    for (const { route } of runs) {
-      stopRouteExecution(route)
+    for (const { client, route } of runs) {
+      stopRouteExecution(client, route)
+      expect(heldRecords([route.id], getExecutionState(client))).toEqual({
+        starts: 1,
+        ended: 1,
+        inFlight: 1,
+      })
     }
-    expect(heldRecords(ids)).toEqual({ starts: 50, ended: 50, inFlight: 50 })
 
     for (const { held } of runs) {
       held.release()
     }
     await Promise.all(runs.map(({ run }) => run))
 
-    expect(heldRecords(ids)).toEqual({})
+    for (const { client, route } of runs) {
+      expect(heldRecords([route.id], getExecutionState(client))).toEqual({})
+    }
   })
 
   it('keeps no record of a route whose step throws', async () => {
@@ -231,19 +245,24 @@ describe('the lifetime of executionState records', () => {
 
   it('delivers the hash once when a stopped step writes it and then throws, then frees its records', async () => {
     const route = routeWithId('stopped-throwing-route')
-    const statusManager = new StatusManager(route.id)
+    const keptHook = vi.fn()
+    let statusManager!: StatusManager
     // The wallet returns the hash after the stop; a later call throws.
     const failed = heldExecutor((step) => {
       statusManager.updateAction(step, 'SWAP', 'PENDING', LATE_WRITE)
       throw new Error('Transaction confirmation timeout.')
-    }, statusManager)
-    const keptHook = vi.fn()
+    })
+    const client = clientWith(failed.executor)
+    statusManager = new StatusManager(route.id, client)
+    failed.executor.setInteraction = (settings) => {
+      statusManager.allowUpdates(settings?.allowUpdates ?? true)
+    }
 
-    const run = executeRoute(clientWith(failed.executor), route, {
+    const run = executeRoute(client, route, {
       updateRouteHook: keptHook,
     }).catch((error: unknown) => error)
     await failed.entered
-    stopRouteExecution(route)
+    stopRouteExecution(client, route)
     failed.release()
 
     expect(await run).toBeInstanceOf(Error)
@@ -251,33 +270,38 @@ describe('the lifetime of executionState records', () => {
     expect(swapOf(keptHook.mock.calls[0][0] as RouteExtended)?.txHash).toBe(
       '0xlate'
     )
-    expect(heldRecords([route.id])).toEqual({})
+    expect(heldRecords([route.id], getExecutionState(client))).toEqual({})
   })
 
   it('delivers a late write into the newer execution that finished, then frees its records', async () => {
     const route = routeWithId('late-after-finish-route')
-    const oldStatusManager = new StatusManager(route.id)
+    let oldStatusManager!: StatusManager
     // The old step waits in the wallet prompt; the hash comes after the stop.
     const old = heldExecutor((step) => {
       oldStatusManager.updateAction(step, 'SWAP', 'PENDING', LATE_WRITE)
       return step
-    }, oldStatusManager)
+    })
     const newer = heldExecutor(finishStep)
     const client = clientWith(old.executor, newer.executor)
+    oldStatusManager = new StatusManager(route.id, client)
+    old.executor.setInteraction = (settings) => {
+      oldStatusManager.allowUpdates(settings?.allowUpdates ?? true)
+    }
+    const state = getExecutionState(client)
     const keptHook = vi.fn()
     const liveHook = vi.fn()
 
     const oldRun = executeRoute(client, route, { updateRouteHook: keptHook })
     await old.entered
-    stopRouteExecution(route)
+    stopRouteExecution(client, route)
     const newerRun = resumeRoute(client, route, { updateRouteHook: liveHook })
     await newer.entered
     newer.release()
     const newerRoute = await newerRun
 
     expect(newerRoute.steps[0].execution?.status).toBe('DONE')
-    expect(executionState.lastEnded(route.id)?.route).toBe(newerRoute)
-    expect(executionState.lastEnded(route.id)?.updateRouteHook).toBe(liveHook)
+    expect(state.lastEnded(route.id)?.route).toBe(newerRoute)
+    expect(state.lastEnded(route.id)?.updateRouteHook).toBe(liveHook)
 
     old.release()
     await oldRun
@@ -286,7 +310,7 @@ describe('the lifetime of executionState records', () => {
     expect(liveHook.mock.calls[0][0]).toBe(newerRoute)
     expect(swapOf(newerRoute)?.txHash).toBe('0xlate')
     expect(keptHook).not.toHaveBeenCalled()
-    expect(heldRecords([route.id])).toEqual({})
+    expect(heldRecords([route.id], state)).toEqual({})
   })
 
   it('frees the records when the newer execution finishes after the stopped step settled', async () => {
@@ -297,7 +321,7 @@ describe('the lifetime of executionState records', () => {
 
     const oldRun = executeRoute(client, route)
     await old.entered
-    stopRouteExecution(route)
+    stopRouteExecution(client, route)
     const newerRun = resumeRoute(client, route)
     await newer.entered
     old.release()
@@ -305,19 +329,24 @@ describe('the lifetime of executionState records', () => {
     newer.release()
     await newerRun
 
-    expect(heldRecords([route.id])).toEqual({})
+    expect(heldRecords([route.id], getExecutionState(client))).toEqual({})
   })
 
   it('keeps the stopped run in flight through the ExecuteStepRetryError retry', async () => {
     const route = routeWithId('retry-route')
-    const statusManager = new StatusManager(route.id)
+    let statusManager!: StatusManager
     const retried = heldExecutor((step) => {
       statusManager.updateAction(step, 'SWAP', 'PENDING', LATE_WRITE)
       return step
-    }, statusManager)
+    })
+    const client = clientWith(retried.executor)
+    statusManager = new StatusManager(route.id, client)
+    retried.executor.setInteraction = (settings) => {
+      statusManager.allowUpdates(settings?.allowUpdates ?? true)
+    }
     const executeStep = retried.executor.executeStep
     let calls = 0
-    retried.executor.executeStep = async (client, step, retryParams) => {
+    retried.executor.executeStep = async (c, step, retryParams) => {
       calls++
       if (calls === 1) {
         throw new ExecuteStepRetryError('Retry the step.', { retry: true })
@@ -328,15 +357,15 @@ describe('the lifetime of executionState records', () => {
         status: 'PENDING',
         actions: [{ type: 'SWAP', status: 'PENDING' }],
       }
-      return executeStep(client, step, retryParams)
+      return executeStep(c, step, retryParams)
     }
     const keptHook = vi.fn()
 
-    const run = executeRoute(clientWith(retried.executor), route, {
+    const run = executeRoute(client, route, {
       updateRouteHook: keptHook,
     })
     await retried.entered
-    stopRouteExecution(route)
+    stopRouteExecution(client, route)
     retried.release()
     const keptRoute = await run
 
@@ -344,39 +373,41 @@ describe('the lifetime of executionState records', () => {
     expect(keptHook).toHaveBeenCalledTimes(1)
     expect(keptHook.mock.calls[0][0]).toBe(keptRoute)
     expect(swapOf(keptRoute)?.txHash).toBe('0xlate')
-    expect(heldRecords([route.id])).toEqual({})
+    expect(heldRecords([route.id], getExecutionState(client))).toEqual({})
   })
 
   // A writer can outlive its step (a promise the task did not await). Its
   // records are gone then, and its late write must not take the route of a
   // newer execution for its own kept route.
   it('never lets a late write of a settled run reach its kept route after the route id started again', () => {
+    const client = {} as SDKClient
+    const state = getExecutionState(client)
     const oldRoute = routeWithId('restarted-route')
     const keptHook = vi.fn()
-    executionState.create({
+    state.create({
       route: oldRoute,
       executionOptions: { updateRouteHook: keptHook },
     })
-    const statusManager = new StatusManager(oldRoute.id)
-    executionState
+    const statusManager = new StatusManager(oldRoute.id, client)
+    state
       .get(oldRoute.id)!
       .executors.push(heldExecutor(undefined, statusManager).executor)
     // The old step runs, as `executeSteps` counts it.
-    executionState.retain(oldRoute.id)
-    stopRouteExecution(oldRoute)
+    state.retain(oldRoute.id)
+    stopRouteExecution(client, oldRoute)
     // The old step settles; its detached writer is still to come.
-    executionState.release(oldRoute.id)
-    expect(heldRecords([oldRoute.id])).toEqual({})
+    state.release(oldRoute.id)
+    expect(heldRecords([oldRoute.id], state)).toEqual({})
 
     // A newer execution starts and stops while its step runs.
     const newerRoute = routeWithId(oldRoute.id)
     const liveHook = vi.fn()
-    executionState.create({
+    state.create({
       route: newerRoute,
       executionOptions: { updateRouteHook: liveHook },
     })
-    executionState.retain(newerRoute.id)
-    stopRouteExecution(newerRoute)
+    state.retain(newerRoute.id)
+    stopRouteExecution(client, newerRoute)
 
     statusManager.updateAction(oldRoute.steps[0], 'SWAP', 'PENDING', LATE_WRITE)
 
@@ -384,7 +415,7 @@ describe('the lifetime of executionState records', () => {
     expect(liveHook).toHaveBeenCalledTimes(1)
     expect(swapOf(newerRoute)?.txHash).toBe('0xlate')
 
-    executionState.release(newerRoute.id)
-    expect(heldRecords([oldRoute.id])).toEqual({})
+    state.release(newerRoute.id)
+    expect(heldRecords([oldRoute.id], state)).toEqual({})
   })
 })

@@ -149,7 +149,7 @@ describe('EVM replay after prepare: stopRouteExecution during the re-quote', () 
     )
     const stopFrom = scenario.timeline.length
     const hookCallsAtStop = hookCalls
-    stopRouteExecution(scenario.route())
+    stopRouteExecution(scenario.client, scenario.route())
     requoted.resolve()
 
     // The run resolves like any stopped step, it does not fail.
@@ -166,7 +166,7 @@ describe('EVM replay after prepare: stopRouteExecution during the re-quote', () 
     // Context, not the replay check: the stop itself ends hook updates and
     // drops the active route, with or without a replay.
     expect(hookCalls).toBe(hookCallsAtStop)
-    expect(getActiveRoute(scenario.route().id)).toBeUndefined()
+    expect(getActiveRoute(scenario.client, scenario.route().id)).toBeUndefined()
   })
 
   // Fixture guard: without the stop, the same first run replays.

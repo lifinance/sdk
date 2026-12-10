@@ -264,7 +264,7 @@ describe('EVM transaction written after stopRouteExecution', () => {
       expect(first.events('sendTransaction')).toHaveLength(1)
     )
 
-    stopRouteExecution(first.route())
+    stopRouteExecution(first.client, first.route())
     wallet.resolve()
     await running
 
@@ -303,7 +303,7 @@ describe('EVM transaction written after stopRouteExecution', () => {
       expect(scenario.events('sendTransaction')).toHaveLength(1)
     )
 
-    stopRouteExecution(scenario.route())
+    stopRouteExecution(scenario.client, scenario.route())
     // Armed only now: the first run also asked for a transaction.
     const stepTransaction = Promise.withResolvers<void>()
     stepTransactionGate = stepTransaction.promise
@@ -321,7 +321,7 @@ describe('EVM transaction written after stopRouteExecution', () => {
     // and then finishes its step. Ending a step without DONE must not stop the
     // newer execution of the same route id.
     await running
-    const newerAfterOldRun = getActiveRoute(stored!.id)
+    const newerAfterOldRun = getActiveRoute(scenario.client, stored!.id)
 
     stepTransaction.resolve()
     const outcome = await resumed
@@ -362,7 +362,7 @@ describe('EVM transaction written after stopRouteExecution', () => {
     await vi.waitFor(() =>
       expect(scenario.events('signTypedData')).toHaveLength(1)
     )
-    stopRouteExecution(scenario.route())
+    stopRouteExecution(scenario.client, scenario.route())
     const resumed = scenario.resume(stored!).then(
       () => undefined,
       (error: unknown) => error
@@ -376,7 +376,9 @@ describe('EVM transaction written after stopRouteExecution', () => {
     // The stopped run relays, and its late write merges the task id into the
     // newer execution while the newer prompt is still open.
     await running
-    expect(swapActionOf(getActiveRoute(stored!.id)!)?.taskId).toBe(TASK_A)
+    expect(
+      swapActionOf(getActiveRoute(scenario.client, stored!.id)!)?.taskId
+    ).toBe(TASK_A)
 
     prompts[1].resolve(SIGNATURE_B)
     const outcome = await resumed

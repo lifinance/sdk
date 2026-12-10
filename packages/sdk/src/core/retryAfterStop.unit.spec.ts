@@ -10,7 +10,7 @@ import type {
 } from '../types/core.js'
 import { executeRoute, stopRouteExecution } from './execution.js'
 import { buildRouteObject, buildStepObject } from './execution.unit.mock.js'
-import { executionState } from './executionState.js'
+import { getExecutionState } from './executionState.js'
 
 // `executeSteps` replays a step once after `ExecuteStepRetryError`. A stop
 // during the first attempt ends the run: the replay would be new work, with
@@ -69,15 +69,16 @@ describe('ExecuteStepRetryError after stopRouteExecution', () => {
 
       const run = executeRoute(client, route)
       await entered.promise
-      stopRouteExecution(route)
+      stopRouteExecution(client, route)
       released.resolve()
 
       await expect(run).resolves.toBeDefined()
       expect(attempts).toEqual([undefined])
-      expect(executionState.state[route.id]).toBeUndefined()
-      expect(executionState.inFlight[route.id]).toBeUndefined()
-      expect(executionState.starts[route.id]).toBeUndefined()
-      expect(executionState.ended[route.id]).toBeUndefined()
+      const state = getExecutionState(client)
+      expect(state.state[route.id]).toBeUndefined()
+      expect(state.inFlight[route.id]).toBeUndefined()
+      expect(state.starts[route.id]).toBeUndefined()
+      expect(state.ended[route.id]).toBeUndefined()
     }
   )
 })

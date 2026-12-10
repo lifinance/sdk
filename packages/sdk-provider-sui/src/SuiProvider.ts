@@ -48,6 +48,7 @@ export function SuiProvider(options?: SuiProviderOptions): SuiSDKProvider {
         client,
         signer,
         routeId: options.routeId,
+        sdkClient: options.sdkClient,
         executionOptions: {
           ...options.executionOptions,
         },

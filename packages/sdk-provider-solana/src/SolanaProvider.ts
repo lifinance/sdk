@@ -37,6 +37,7 @@ export function SolanaProvider(
       const executor = new SolanaStepExecutor({
         wallet,
         routeId: options.routeId,
+        sdkClient: options.sdkClient,
         skipSimulation: _options.skipSimulation,
         executionOptions: {
           ...options.executionOptions,

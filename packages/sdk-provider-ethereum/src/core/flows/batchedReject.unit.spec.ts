@@ -600,7 +600,7 @@ describe('EVM batched wait: a bundle rejected after stopRouteExecution', () => {
     const page = await openPage(metamask)
     const { run, bundle } = await runUntilPending(metamask, page)
 
-    stopRouteExecution(page.scenario.route())
+    stopRouteExecution(page.scenario.client, page.scenario.route())
     metamask.decide(bundle, 'rejected')
     await vi.advanceTimersByTimeAsync(SETTLE_MS)
 
@@ -628,7 +628,7 @@ describe('EVM batched wait: a bundle rejected after stopRouteExecution', () => {
     const page = await openPage(metamask)
     const { run, bundle } = await runUntilPending(metamask, page)
 
-    stopRouteExecution(page.scenario.route())
+    stopRouteExecution(page.scenario.client, page.scenario.route())
     const storedSince = page.snapshots.length
     const resumeFrom = page.scenario.timeline.length
     const requestsAtStop = metamask.requests(bundle)

@@ -7,6 +7,7 @@ import type {
   ExecutionActionType,
   ExecutionStatus,
   LiFiStepExtended,
+  SDKClient,
 } from '../types/core.js'
 import { stopRouteExecution } from './execution.js'
 import {
@@ -16,8 +17,11 @@ import {
   releaseAttachedRuns,
   SOME_DATE,
 } from './execution.unit.mock.js'
-import { executionState } from './executionState.js'
+import { getExecutionState } from './executionState.js'
 import { StatusManager } from './StatusManager.js'
+
+const testClient = {} as SDKClient
+const executionState = getExecutionState(testClient)
 import {
   CLEARED_TRANSACTION_FIELDS,
   hasOpenTransaction,
@@ -50,7 +54,7 @@ describe('StatusManager', () => {
       },
     })
 
-    return new StatusManager(route.id)
+    return new StatusManager(route.id, testClient)
   }
 
   beforeEach(() => {
@@ -404,8 +408,8 @@ describe('StatusManager after stopRouteExecution', () => {
       executionOptions:
         options.withHook === false ? {} : { updateRouteHook: keptHook },
     })
-    const statusManager = new StatusManager(route.id)
-    attachStatusManager(route.id, statusManager)
+    const statusManager = new StatusManager(route.id, testClient)
+    attachStatusManager(route.id, statusManager, testClient)
     return { route, step, statusManager }
   }
 
@@ -462,7 +466,7 @@ describe('StatusManager after stopRouteExecution', () => {
   describe('without a newer execution of the route', () => {
     it('calls the kept hook with the kept route for a late txHash write', () => {
       const { route, step, statusManager } = startOldExecution()
-      stopRouteExecution(route)
+      stopRouteExecution(testClient, route)
 
       statusManager.updateAction(step, 'SWAP', 'PENDING', LATE_WRITE)
 
@@ -495,7 +499,7 @@ describe('StatusManager after stopRouteExecution', () => {
       const { route, step, statusManager } = startOldExecution({
         swap: { txHash: '0xold', txLink: 'https://explorer/tx/0xold' },
       })
-      stopRouteExecution(route)
+      stopRouteExecution(testClient, route)
 
       statusManager.updateAction(step, 'SWAP', status, params)
 
@@ -540,7 +544,7 @@ describe('StatusManager after stopRouteExecution', () => {
       params: Partial<ExecutionAction & { signedAt: number }> | undefined
     }[])('keeps $name suppressed', ({ status, params }) => {
       const { route, step, statusManager } = startOldExecution()
-      stopRouteExecution(route)
+      stopRouteExecution(testClient, route)
 
       statusManager.updateAction(step, 'SWAP', status, params)
 
@@ -551,7 +555,7 @@ describe('StatusManager after stopRouteExecution', () => {
       const { route, step, statusManager } = startOldExecution({
         swap: { txHash: '0xold' },
       })
-      stopRouteExecution(route)
+      stopRouteExecution(testClient, route)
 
       // The status poll rewrites the explorer link on every poll.
       for (const poll of [1, 2, 3]) {
@@ -580,7 +584,7 @@ describe('StatusManager after stopRouteExecution', () => {
 
     it('keeps a new action and an execution update suppressed', () => {
       const { route, step, statusManager } = startOldExecution()
-      stopRouteExecution(route)
+      stopRouteExecution(testClient, route)
 
       statusManager.createAction({
         step,
@@ -598,7 +602,7 @@ describe('StatusManager after stopRouteExecution', () => {
       keptHook.mockImplementation(() => {
         throw new Error('Storage is full.')
       })
-      stopRouteExecution(route)
+      stopRouteExecution(testClient, route)
 
       expect(() =>
         statusManager.updateAction(step, 'SWAP', 'PENDING', LATE_WRITE)
@@ -617,7 +621,7 @@ describe('StatusManager after stopRouteExecution', () => {
       keptHook.mockImplementation(() => {
         throw hookError
       })
-      stopRouteExecution(route)
+      stopRouteExecution(testClient, route)
 
       expect(() =>
         statusManager.updateAction(step, 'SWAP', 'PENDING', LATE_WRITE)
@@ -632,7 +636,7 @@ describe('StatusManager after stopRouteExecution', () => {
       const { route, step, statusManager } = startOldExecution({
         withHook: false,
       })
-      stopRouteExecution(route)
+      stopRouteExecution(testClient, route)
 
       expect(() =>
         statusManager.updateAction(step, 'SWAP', 'PENDING', LATE_WRITE)
@@ -643,7 +647,7 @@ describe('StatusManager after stopRouteExecution', () => {
   describe('with a newer execution of the same route id', () => {
     it('copies the transaction fields, txType and signedAt into a live action without a transaction', () => {
       const { route, step, statusManager } = startOldExecution()
-      stopRouteExecution(route)
+      stopRouteExecution(testClient, route)
       const liveRoute = startLiveExecution(
         liveStepWith({
           status: 'STARTED',
@@ -683,7 +687,7 @@ describe('StatusManager after stopRouteExecution', () => {
     // later must be added there too, or a stale value of it stays.
     it('copies every field of CLEARED_TRANSACTION_FIELDS into a live final-failed action', () => {
       const { route, step, statusManager } = startOldExecution()
-      stopRouteExecution(route)
+      stopRouteExecution(testClient, route)
       const liveRoute = startLiveExecution(
         liveStepWith({ status: 'FAILED', txHash: '0xdead', txFinal: true })
       )
@@ -703,7 +707,7 @@ describe('StatusManager after stopRouteExecution', () => {
 
     it('opens a live FAILED + txFinal action by removing txFinal', () => {
       const { route, step, statusManager } = startOldExecution()
-      stopRouteExecution(route)
+      stopRouteExecution(testClient, route)
       const liveRoute = startLiveExecution(
         liveStepWith({ status: 'FAILED', txHash: '0xdead', txFinal: true })
       )
@@ -723,7 +727,7 @@ describe('StatusManager after stopRouteExecution', () => {
       const { route, step, statusManager } = startOldExecution()
       // Written while the old execution still ran.
       statusManager.updateAction(step, 'SWAP', 'PENDING', LATE_WRITE)
-      stopRouteExecution(route)
+      stopRouteExecution(testClient, route)
       keptHook.mockClear()
       const liveRoute = startLiveExecution(liveStepWith({ status: 'PENDING' }))
       const before = structuredClone(executionOf(liveRoute))
@@ -740,7 +744,7 @@ describe('StatusManager after stopRouteExecution', () => {
 
     it('adds a copy of the late action when the live step has none of its type', () => {
       const { route, step, statusManager } = startOldExecution()
-      stopRouteExecution(route)
+      stopRouteExecution(testClient, route)
       const liveRoute = startLiveExecution(liveStepWith(undefined))
 
       const late = statusManager.updateAction(
@@ -764,7 +768,7 @@ describe('StatusManager after stopRouteExecution', () => {
 
     it('creates the execution of a live step that has not started, and the new executor reuses it', () => {
       const { route, step, statusManager } = startOldExecution()
-      stopRouteExecution(route)
+      stopRouteExecution(testClient, route)
       const liveStep = buildStepObject({ includingExecution: false })
       startLiveExecution(liveStep)
 
@@ -775,7 +779,7 @@ describe('StatusManager after stopRouteExecution', () => {
       expect(liveStep.execution?.actions.map((a) => a.type)).toEqual(['SWAP'])
       expect(liveHook).toHaveBeenCalledTimes(1)
 
-      const liveStatusManager = new StatusManager(route.id)
+      const liveStatusManager = new StatusManager(route.id, testClient)
       const execution = liveStatusManager.initializeExecution(liveStep)
       const action = liveStatusManager.initializeAction({
         step: liveStep,
@@ -789,7 +793,7 @@ describe('StatusManager after stopRouteExecution', () => {
 
     it('leaves a live action with an open transaction unchanged', () => {
       const { route, step, statusManager } = startOldExecution()
-      stopRouteExecution(route)
+      stopRouteExecution(testClient, route)
       const liveRoute = startLiveExecution(
         liveStepWith({ status: 'PENDING', txHash: '0xlive' })
       )
@@ -803,7 +807,7 @@ describe('StatusManager after stopRouteExecution', () => {
 
     it('merges nothing and does not throw when the live route has no step of that id', () => {
       const { route, step, statusManager } = startOldExecution()
-      stopRouteExecution(route)
+      stopRouteExecution(testClient, route)
       const liveRoute = startLiveExecution({
         ...liveStepWith({ status: 'STARTED' }),
         id: 're-quoted-step',
@@ -820,7 +824,7 @@ describe('StatusManager after stopRouteExecution', () => {
 
     it('does not throw into the old task when the live hook throws', () => {
       const { route, step, statusManager } = startOldExecution()
-      stopRouteExecution(route)
+      stopRouteExecution(testClient, route)
       const liveRoute = startLiveExecution(liveStepWith({ status: 'STARTED' }))
       liveHook.mockImplementation(() => {
         throw new Error('Storage is full.')
@@ -861,7 +865,7 @@ describe('StatusManager after stopRouteExecution', () => {
       ({ type, oldSignedAt, params }) => {
         const { route, step, statusManager } = startOldExecution()
         step.execution!.signedAt = oldSignedAt
-        stopRouteExecution(route)
+        stopRouteExecution(testClient, route)
         // Only a SWAP action without a transaction, so the write is merged.
         const liveStep = buildStepObject({ includingExecution: true })
         liveStep.execution!.actions = [{ type: 'SWAP', status: 'STARTED' }]
@@ -890,7 +894,7 @@ describe('StatusManager after stopRouteExecution', () => {
 
     it('merges the late transaction into the route of the newer execution and calls its hook', () => {
       const { route, step, statusManager } = startOldExecution()
-      stopRouteExecution(route)
+      stopRouteExecution(testClient, route)
       const liveRoute = endLiveExecution(liveStepWith({ status: 'FAILED' }))
 
       statusManager.updateAction(step, 'SWAP', 'PENDING', LATE_WRITE)
@@ -908,7 +912,7 @@ describe('StatusManager after stopRouteExecution', () => {
 
     it('leaves the route of the newer execution unchanged when its action is open', () => {
       const { route, step, statusManager } = startOldExecution()
-      stopRouteExecution(route)
+      stopRouteExecution(testClient, route)
       const liveRoute = endLiveExecution(
         liveStepWith({ status: 'PENDING', txHash: '0xlive' })
       )
@@ -1085,9 +1089,9 @@ describe('provider writes of transaction data after stopRouteExecution', () => {
         route,
         executionOptions: { updateRouteHook: hook },
       })
-      const statusManager = new StatusManager(route.id)
-      attachStatusManager(route.id, statusManager)
-      stopRouteExecution(route)
+      const statusManager = new StatusManager(route.id, testClient)
+      attachStatusManager(route.id, statusManager, testClient)
+      stopRouteExecution(testClient, route)
 
       statusManager.updateAction(step, type, status, params)
 

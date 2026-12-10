@@ -21,7 +21,7 @@ import {
   releaseAttachedRuns,
   SOME_DATE,
 } from './execution.unit.mock.js'
-import { executionState } from './executionState.js'
+import { getExecutionState } from './executionState.js'
 import { StatusManager } from './StatusManager.js'
 import {
   CLEARED_TRANSACTION_FIELDS,
@@ -69,7 +69,6 @@ describe('resumeRoute', () => {
 describe('a late transaction write after stopRouteExecution', () => {
   afterEach(() => {
     releaseAttachedRuns()
-    executionState.delete(buildRouteObject({}).id)
   })
 
   it.each([
@@ -78,17 +77,6 @@ describe('a late transaction write after stopRouteExecution', () => {
   ] as const)(
     'merges into a newer execution started with %s',
     async (_, start) => {
-      // The old execution, stopped while its task still runs.
-      const oldStep = buildStepObject({ includingExecution: true })
-      const oldRoute = buildRouteObject({ step: oldStep })
-      executionState.create({
-        route: oldRoute,
-        executionOptions: { updateRouteHook: vi.fn() },
-      })
-      const oldStatusManager = new StatusManager(oldRoute.id)
-      attachStatusManager(oldRoute.id, oldStatusManager)
-      stopRouteExecution(oldRoute)
-
       // The newer execution, held inside its step.
       const entered = Promise.withResolvers<void>()
       const release = Promise.withResolvers<void>()
@@ -113,6 +101,18 @@ describe('a late transaction write after stopRouteExecution', () => {
           },
         ],
       } as unknown as SDKClient
+
+      // The old execution, stopped while its task still runs.
+      const oldStep = buildStepObject({ includingExecution: true })
+      const oldRoute = buildRouteObject({ step: oldStep })
+      getExecutionState(client).create({
+        route: oldRoute,
+        executionOptions: { updateRouteHook: vi.fn() },
+      })
+      const oldStatusManager = new StatusManager(oldRoute.id, client)
+      attachStatusManager(oldRoute.id, oldStatusManager, client)
+      stopRouteExecution(client, oldRoute)
+
       const liveHook = vi.fn()
       const running = start(
         client,
@@ -129,7 +129,7 @@ describe('a late transaction write after stopRouteExecution', () => {
         signedAt: SOME_DATE,
       })
 
-      const liveRoute = getActiveRoute(oldRoute.id)!
+      const liveRoute = getActiveRoute(client, oldRoute.id)!
       const swap = liveRoute.steps[0].execution?.actions.find(
         (action) => action.type === 'SWAP'
       )
@@ -183,7 +183,7 @@ describe('a stopped run whose step ends after a newer execution started', () => 
   }
 
   afterEach(() => {
-    executionState.delete(routeId)
+    releaseAttachedRuns()
   })
 
   it.each([
@@ -231,15 +231,15 @@ describe('a stopped run whose step ends after a newer execution started', () => 
         (error: unknown) => error
       )
       await old.entered
-      stopRouteExecution(route)
+      stopRouteExecution(client, route)
       const newerRun = resumeRoute(client, route)
       await newer.entered
-      const newerRoute = getActiveRoute(routeId)
+      const newerRoute = getActiveRoute(client, routeId)
 
       old.release()
       await oldRun
 
-      expect(getActiveRoute(routeId)).toBe(newerRoute)
+      expect(getActiveRoute(client, routeId)).toBe(newerRoute)
       expect(newer.executor.allowExecution).toBe(true)
 
       newer.release()
@@ -285,8 +285,9 @@ describe('a stopped run whose step ends after a newer execution started', () => 
       executeInBackground: true,
     })
     await asked.promise
-    const oldExecutors = executionState.get(routeId)!.executors
-    stopRouteExecution(route)
+    const state = getExecutionState(client)
+    const oldExecutors = state.get(routeId)!.executors
+    stopRouteExecution(client, route)
     const newerRun = resumeRoute(client, route, { updateRouteHook: newerHook })
     await newer.entered
     const newerSetInteraction = vi.spyOn(newer.executor, 'setInteraction')
@@ -296,8 +297,8 @@ describe('a stopped run whose step ends after a newer execution started', () => 
 
     expect(oldExecutors).toEqual([])
     expect(oldExecutor.executeStep).not.toHaveBeenCalled()
-    expect(executionState.get(routeId)?.executors).toEqual([newer.executor])
-    expect(executionState.get(routeId)?.executionOptions).toEqual({
+    expect(state.get(routeId)?.executors).toEqual([newer.executor])
+    expect(state.get(routeId)?.executionOptions).toEqual({
       updateRouteHook: newerHook,
     })
     expect(newerSetInteraction).not.toHaveBeenCalled()
@@ -344,10 +345,10 @@ describe('a stopped run whose step ends after a newer execution started', () => 
 
     const oldRun = executeRoute(client, route)
     await old.entered
-    stopRouteExecution(route)
+    stopRouteExecution(client, route)
     const newerRun = resumeRoute(client, route)
     await newer.entered
-    const newerRoute = getActiveRoute(routeId)
+    const newerRoute = getActiveRoute(client, routeId)
 
     old.release()
     const oldRoute = await oldRun
@@ -355,8 +356,10 @@ describe('a stopped run whose step ends after a newer execution started', () => 
     expect(oldRoute.steps[0].execution?.status).toBe('PENDING')
     expect(getStepExecutor).toHaveBeenCalledTimes(2)
     expect(nextStep.executeStep).not.toHaveBeenCalled()
-    expect(getActiveRoute(routeId)).toBe(newerRoute)
-    expect(executionState.get(routeId)?.executors).toEqual([newer.executor])
+    expect(getActiveRoute(client, routeId)).toBe(newerRoute)
+    expect(getExecutionState(client).get(routeId)?.executors).toEqual([
+      newer.executor,
+    ])
     expect(newer.executor.allowExecution).toBe(true)
 
     newer.release()
@@ -369,11 +372,12 @@ describe('a late transaction write after a newer execution ended', () => {
 
   afterEach(() => {
     releaseAttachedRuns()
-    executionState.delete(routeId)
   })
 
   /** Execution A, stopped while its task waits in the wallet prompt. */
-  const stopOldExecution = (): {
+  const stopOldExecution = (
+    client: SDKClient
+  ): {
     oldStep: LiFiStepExtended
     oldHook: Mock
     oldStatusManager: StatusManager
@@ -381,13 +385,13 @@ describe('a late transaction write after a newer execution ended', () => {
     const oldStep = buildStepObject({ includingExecution: true })
     const oldRoute = buildRouteObject({ step: oldStep })
     const oldHook = vi.fn()
-    executionState.create({
+    getExecutionState(client).create({
       route: oldRoute,
       executionOptions: { updateRouteHook: oldHook },
     })
-    const oldStatusManager = new StatusManager(oldRoute.id)
-    attachStatusManager(oldRoute.id, oldStatusManager)
-    stopRouteExecution(oldRoute)
+    const oldStatusManager = new StatusManager(oldRoute.id, client)
+    attachStatusManager(oldRoute.id, oldStatusManager, client)
+    stopRouteExecution(client, oldRoute)
     return { oldStep, oldHook, oldStatusManager }
   }
 
@@ -396,6 +400,7 @@ describe('a late transaction write after a newer execution ended', () => {
    * and ends with `end`.
    */
   const runNewerExecution = async (
+    client: SDKClient,
     swap: ExecutionAction,
     end: (step: LiFiStepExtended) => Promise<LiFiStepExtended>
   ): Promise<{ liveStep: LiFiStepExtended; liveHook: Mock }> => {
@@ -415,14 +420,12 @@ describe('a late transaction write after a newer execution ended', () => {
         return end(step)
       },
     }
-    const client = {
-      providers: [
-        {
-          isAddress: (): boolean => true,
-          getStepExecutor: async (): Promise<StepExecutor> => executor,
-        },
-      ],
-    } as unknown as SDKClient
+    client.providers = [
+      {
+        isAddress: (): boolean => true,
+        getStepExecutor: async (): Promise<StepExecutor> => executor,
+      } as unknown as SDKClient['providers'][number],
+    ]
     const liveHook = vi.fn()
     await resumeRoute(
       client,
@@ -458,9 +461,10 @@ describe('a late transaction write after a newer execution ended', () => {
   }[])(
     'merges into the route of a newer execution that $name before the write',
     async ({ swap, end }) => {
-      const { oldStep, oldHook, oldStatusManager } = stopOldExecution()
-      const { liveStep, liveHook } = await runNewerExecution(swap, end)
-      expect(getActiveRoute(routeId)).toBeUndefined()
+      const client = { providers: [] } as unknown as SDKClient
+      const { oldStep, oldHook, oldStatusManager } = stopOldExecution(client)
+      const { liveStep, liveHook } = await runNewerExecution(client, swap, end)
+      expect(getActiveRoute(client, routeId)).toBeUndefined()
 
       oldStatusManager.updateAction(oldStep, 'SWAP', 'PENDING', LATE_WRITE)
 
@@ -478,8 +482,10 @@ describe('a late transaction write after a newer execution ended', () => {
   )
 
   it('leaves the route of a newer execution that ended unchanged when its action is open', async () => {
-    const { oldStep, oldHook, oldStatusManager } = stopOldExecution()
+    const client = { providers: [] } as unknown as SDKClient
+    const { oldStep, oldHook, oldStatusManager } = stopOldExecution(client)
     const { liveStep, liveHook } = await runNewerExecution(
+      client,
       { type: 'SWAP', status: 'PENDING', txHash: '0xlive' },
       async (step) => step
     )
@@ -492,5 +498,69 @@ describe('a late transaction write after a newer execution ended', () => {
         ?.txHash
     ).toBe('0xlive')
     expect(oldHook).not.toHaveBeenCalled()
+  })
+})
+
+describe('per-client executionState isolation', () => {
+  it('isolates active routes and stopRouteExecution between distinct SDKClient instances', async () => {
+    const makeHeldClient = () => {
+      const entered = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      const executor: StepExecutor = {
+        allowUserInteraction: true,
+        allowExecution: true,
+        setInteraction: (settings?: InteractionSettings): void => {
+          executor.allowExecution = settings?.allowExecution ?? true
+        },
+        executeStep: async (
+          _client: SDKClient,
+          step: LiFiStepExtended
+        ): Promise<LiFiStepExtended> => {
+          entered.resolve()
+          await release.promise
+          return step
+        },
+      }
+      const client = {
+        providers: [
+          {
+            isAddress: (): boolean => true,
+            getStepExecutor: async (): Promise<StepExecutor> => executor,
+          },
+        ],
+      } as unknown as SDKClient
+      return {
+        client,
+        executor,
+        entered: entered.promise,
+        release: () => release.resolve(),
+      }
+    }
+
+    const first = makeHeldClient()
+    const second = makeHeldClient()
+    const route = buildRouteObject({
+      step: buildStepObject({ includingExecution: true }),
+    })
+
+    const firstRun = executeRoute(first.client, route)
+    const secondRun = executeRoute(second.client, route)
+    await Promise.all([first.entered, second.entered])
+
+    expect(getActiveRoute(first.client, route.id)).toBeDefined()
+    expect(getActiveRoute(second.client, route.id)).toBeDefined()
+    expect(getActiveRoute(first.client, route.id)).not.toBe(
+      getActiveRoute(second.client, route.id)
+    )
+
+    stopRouteExecution(first.client, route)
+    expect(getActiveRoute(first.client, route.id)).toBeUndefined()
+    expect(getActiveRoute(second.client, route.id)).toBeDefined()
+    expect(first.executor.allowExecution).toBe(false)
+    expect(second.executor.allowExecution).toBe(true)
+
+    first.release()
+    second.release()
+    await Promise.all([firstRun, secondRun])
   })
 })

@@ -617,6 +617,7 @@ export interface Scenario {
    * order the `action` timeline events record — see {@link TimelineEventCommon}.
    */
   finalActions(): string[]
+  client: SDKClient
 }
 
 const asMock = (fn: unknown, name: string): Mock => {
@@ -1017,6 +1018,7 @@ export const createScenario = (options: ScenarioOptions): Scenario => {
   }
 
   return {
+    client,
     timeline,
     run: () => executeRoute(client, route, executionOptions),
     async runExpectingFailure(): Promise<Error> {

@@ -480,7 +480,7 @@ describe('EVM relayed wait: stopRouteExecution', () => {
       taskId: RELAY_TASK_ID,
     })
 
-    stopRouteExecution(scenario.route())
+    stopRouteExecution(scenario.client, scenario.route())
     await vi.advanceTimersByTimeAsync(0)
 
     // The task paused: the run resolves like any stopped step, it does not
@@ -567,7 +567,7 @@ describe('EVM relayed wait of a signature-only step (C2 shape)', () => {
       await vi.advanceTimersByTimeAsync(12_000)
       expect(relayerCalls()).toBe(3)
 
-      stopRouteExecution(scenario.route())
+      stopRouteExecution(scenario.client, scenario.route())
       await vi.advanceTimersByTimeAsync(0)
 
       expect(run).toMatchObject({ settled: true, resolved: true })

@@ -77,7 +77,7 @@ describe('Solana background execution', () => {
     // observed.
     expect(stored.steps[0].transactionRequest?.data).toBe(network.quotes[0])
     // The paused run is stopped, not parked: nothing is active any more.
-    expect(getActiveRoute(route.id)).toBeUndefined()
+    expect(getActiveRoute(client, route.id)).toBeUndefined()
 
     // Foreground resume of what storage holds.
     const resume = recordRoute()
@@ -134,6 +134,6 @@ describe('Solana background execution', () => {
       ],
     })
     expect(resume.latest().steps[0].execution?.status).toBe('DONE')
-    expect(getActiveRoute(route.id)).toBeUndefined()
+    expect(getActiveRoute(client, route.id)).toBeUndefined()
   })
 })

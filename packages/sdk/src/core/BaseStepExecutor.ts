@@ -38,7 +38,7 @@ export abstract class BaseStepExecutor implements StepExecutor {
   public allowExecution = true
 
   constructor(options: StepExecutorOptions) {
-    this.statusManager = new StatusManager(options.routeId)
+    this.statusManager = new StatusManager(options.routeId, options.sdkClient)
     this.executionOptions = options.executionOptions
   }
 
@@ -96,9 +96,9 @@ export abstract class BaseStepExecutor implements StepExecutor {
     retryParams?: ExecuteStepRetryParams,
     signal?: AbortSignal
   ): Promise<LiFiStepExtended> => {
+    this.statusManager.bindClient(client)
     try {
       step.execution = this.statusManager.initializeExecution(step)
-
       const baseContext = await this.createBaseContext(
         client,
         step,

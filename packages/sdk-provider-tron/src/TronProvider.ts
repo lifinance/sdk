@@ -43,6 +43,7 @@ export function TronProvider(options?: TronProviderOptions): TronSDKProvider {
       const executor = new TronStepExecutor({
         wallet,
         routeId: options.routeId,
+        sdkClient: options.sdkClient,
         executionOptions: options.executionOptions,
       })
 

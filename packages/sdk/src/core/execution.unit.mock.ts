@@ -6,7 +6,7 @@ import type {
   LiFiStepExtended,
   SDKClient,
 } from '../types/core.js'
-import { executionState } from './executionState.js'
+import { getExecutionState } from './executionState.js'
 import type { StatusManager } from './StatusManager.js'
 
 const SOME_TOKEN: Token = {
@@ -175,7 +175,7 @@ export const buildRouteObject = ({
 })
 
 /** The route ids of the runs that `attachStatusManager` holds in flight. */
-const attachedRuns: string[] = []
+const attachedRuns: Array<{ routeId: string; client?: SDKClient }> = []
 
 /**
  * Registers `statusManager` as a step executor of the route's running
@@ -186,14 +186,16 @@ const attachedRuns: string[] = []
  */
 export const attachStatusManager = (
   routeId: string,
-  statusManager: StatusManager
+  statusManager: StatusManager,
+  client?: SDKClient
 ): void => {
-  const execution = executionState.get(routeId)
+  const state = getExecutionState(client)
+  const execution = state.get(routeId)
   if (!execution) {
     throw new Error(`No execution is registered for route ${routeId}.`)
   }
-  executionState.retain(routeId)
-  attachedRuns.push(routeId)
+  state.retain(routeId)
+  attachedRuns.push({ routeId, client })
   execution.executors.push({
     allowUserInteraction: true,
     allowExecution: true,
@@ -213,7 +215,7 @@ export const attachStatusManager = (
  * test to test.
  */
 export const releaseAttachedRuns = (): void => {
-  for (const routeId of attachedRuns.splice(0)) {
-    executionState.release(routeId)
+  for (const { routeId, client } of attachedRuns.splice(0)) {
+    getExecutionState(client).release(routeId)
   }
 }

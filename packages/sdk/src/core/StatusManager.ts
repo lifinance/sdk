@@ -6,10 +6,11 @@ import type {
   ExecutionActionType,
   LiFiStepExtended,
   RouteExtended,
+  SDKClient,
   UpdateRouteHook,
 } from '../types/core.js'
 import { getActionMessage } from './actionMessages.js'
-import { executionState } from './executionState.js'
+import { type ExecutionState, getExecutionState } from './executionState.js'
 import {
   CLEARED_TRANSACTION_FIELDS,
   hasOpenTransaction,
@@ -132,11 +133,17 @@ const mergeLateTransaction = (
  */
 export class StatusManager {
   private readonly routeId: string
+  private executionState: ExecutionState
   private shouldUpdate = true
   private stoppedExecution?: StoppedExecution
 
-  constructor(routeId: string) {
+  constructor(routeId: string, client?: SDKClient) {
     this.routeId = routeId
+    this.executionState = getExecutionState(client)
+  }
+
+  bindClient(client: SDKClient): void {
+    this.executionState = getExecutionState(client)
   }
 
   /**
@@ -354,7 +361,7 @@ export class StatusManager {
     if (!this.shouldUpdate) {
       return step
     }
-    const data = executionState.get(this.routeId)
+    const data = this.executionState.get(this.routeId)
 
     if (!data) {
       throw new Error('Execution data not found.')
@@ -387,12 +394,12 @@ export class StatusManager {
     }
     // `stopRouteExecution` turns updates off right before it deletes the
     // execution state, so the state is still here to keep.
-    const data = executionState.get(this.routeId)
+    const data = this.executionState.get(this.routeId)
     if (data) {
       this.stoppedExecution = {
         route: data.route,
         updateRouteHook: data.executionOptions?.updateRouteHook,
-        startCount: executionState.startCount(this.routeId),
+        startCount: this.executionState.startCount(this.routeId),
       }
     }
   }
@@ -417,7 +424,7 @@ export class StatusManager {
     // would mark the action FAILED while the transaction may still land.
     try {
       // Always a newer execution: `stopRouteExecution` deleted this one.
-      const live = executionState.get(this.routeId)
+      const live = this.executionState.get(this.routeId)
       if (live) {
         if (mergeLateTransaction(live.route, step, lateAction)) {
           live.executionOptions?.updateRouteHook?.(live.route)
@@ -428,8 +435,8 @@ export class StatusManager {
       // stored its route, which the kept one would roll back. The late
       // transaction goes into that route instead. With the records of the
       // route freed (no run in flight, `startCount` 0) the write is dropped.
-      if (executionState.startCount(this.routeId) !== stopped.startCount) {
-        const ended = executionState.lastEnded(this.routeId)
+      if (this.executionState.startCount(this.routeId) !== stopped.startCount) {
+        const ended = this.executionState.lastEnded(this.routeId)
         if (ended && mergeLateTransaction(ended.route, step, lateAction)) {
           ended.updateRouteHook?.(ended.route)
         }
