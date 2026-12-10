@@ -19,6 +19,7 @@ import {
   eip2612Types,
   EIP712_DOMAIN_TYPEHASH,
   EIP712_DOMAIN_TYPEHASH_WITH_SALT,
+  EIP712_DOMAIN_TYPEHASH_WITHOUT_VERSION,
 } from './constants.js'
 import type { NativePermitData } from './types.js'
 
@@ -45,12 +46,27 @@ function makeDomainSeparator({
   withSalt = false,
 }: {
   name: string
-  version: string
+  version?: string
   chainId: number
   verifyingContract: Address
   withSalt?: boolean
 }): Hex {
   const nameHash = keccak256(toBytes(name))
+
+  if (version === undefined) {
+    return keccak256(
+      encodeAbiParameters(
+        parseAbiParameters('bytes32, bytes32, uint256, address'),
+        [
+          EIP712_DOMAIN_TYPEHASH_WITHOUT_VERSION,
+          nameHash,
+          BigInt(chainId),
+          verifyingContract,
+        ]
+      )
+    )
+  }
+
   const versionHash = keccak256(toBytes(version))
 
   const encoded = withSalt
@@ -78,7 +94,7 @@ function makeDomainSeparator({
   return keccak256(encoded)
 }
 
-function validateDomainSeparator({
+export function validateDomainSeparator({
   name,
   version,
   chainId,
@@ -98,6 +114,8 @@ function validateDomainSeparator({
     }
   }
 
+  const target = domainSeparator.toLowerCase()
+
   for (const withSalt of [false, true]) {
     const computedDS = makeDomainSeparator({
       name,
@@ -106,7 +124,7 @@ function validateDomainSeparator({
       verifyingContract,
       withSalt,
     })
-    if (domainSeparator.toLowerCase() === computedDS.toLowerCase()) {
+    if (target === computedDS.toLowerCase()) {
       return {
         isValid: true,
         domain: withSalt
@@ -123,6 +141,22 @@ function validateDomainSeparator({
               verifyingContract,
             },
       }
+    }
+  }
+
+  const versionlessDS = makeDomainSeparator({
+    name,
+    chainId,
+    verifyingContract,
+  })
+  if (target === versionlessDS.toLowerCase()) {
+    return {
+      isValid: true,
+      domain: {
+        name,
+        chainId,
+        verifyingContract,
+      },
     }
   }
 
