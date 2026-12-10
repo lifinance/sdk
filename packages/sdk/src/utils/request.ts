@@ -17,19 +17,6 @@ const stripExtendRequestInitProperties = ({
   ...rest,
 })
 
-const normalizeHeaders = (headers?: HeadersInit): Record<string, string> => {
-  if (!headers) {
-    return {}
-  }
-  if (headers instanceof Headers) {
-    return Object.fromEntries(headers.entries())
-  }
-  if (Array.isArray(headers)) {
-    return Object.fromEntries(headers)
-  }
-  return { ...headers }
-}
-
 export const request = async <T = Response>(
   config: SDKBaseConfig,
   url: RequestInfo | URL,
@@ -54,32 +41,31 @@ export const request = async <T = Response>(
   }
 
   try {
-    const headers = normalizeHeaders(requestOptions.headers)
+    const headers = new Headers(requestOptions.headers)
 
     if (apiKey) {
-      headers['x-lifi-api-key'] = apiKey
+      headers.set('x-lifi-api-key', apiKey)
     }
 
     if (userId) {
-      headers['x-lifi-userid'] = userId
+      headers.set('x-lifi-userid', userId)
     }
 
     if (widgetVersion) {
-      headers['x-lifi-widget'] = widgetVersion
+      headers.set('x-lifi-widget', widgetVersion)
     }
 
     if (version) {
-      headers['x-lifi-sdk'] = version
+      headers.set('x-lifi-sdk', version)
     }
 
     // integrator is mandatory during SDK initialization
-    headers['x-lifi-integrator'] = integrator
+    headers.set('x-lifi-integrator', integrator)
 
     requestOptions = {
       ...requestOptions,
-      headers,
+      headers: Object.fromEntries(headers.entries()),
     }
-
     if (requestInterceptor) {
       requestOptions = await requestInterceptor(requestOptions)
     }

@@ -201,5 +201,24 @@ describe('getQuote', () => {
         )
       })
     })
+
+    it('applies config defaults without mutating frozen caller params', async () => {
+      const frozenParams = Object.freeze({
+        fromChain,
+        fromToken,
+        fromAddress,
+        toChain,
+        toToken,
+        fromAmount,
+        referrer: undefined,
+      })
+
+      await getQuote(client, frozenParams)
+
+      const url = mockedFetch.mock.calls[0][1] as string
+      expect(url).toContain(`integrator=${client.config.integrator}`)
+      expect('integrator' in frozenParams).toBe(false)
+      expect('referrer' in frozenParams).toBe(true)
+    })
   })
 })

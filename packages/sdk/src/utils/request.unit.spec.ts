@@ -125,9 +125,13 @@ describe('request new', () => {
 
     await request(client.config, url, {
       method: 'POST',
-      headers: [['x-from-tuple', 'tuple-val']],
+      headers: [
+        ['Accept', 'application/json'],
+        ['Accept', 'text/plain'],
+        ['X-LiFi-Integrator', 'stale-integrator'],
+      ],
     })
-    expect(seenHeaders?.get('x-from-tuple')).toBe('tuple-val')
+    expect(seenHeaders?.get('accept')).toBe('application/json, text/plain')
     expect(seenHeaders?.get('x-lifi-integrator')).toBe(client.config.integrator)
   })
 
