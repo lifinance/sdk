@@ -6,15 +6,27 @@ export interface SDKStorage {
 
 export class LocalStorageAdapter implements SDKStorage {
   get(key: string): string | null {
-    return window.localStorage.getItem(key)
+    try {
+      return window.localStorage.getItem(key)
+    } catch {
+      return null
+    }
   }
 
   set(key: string, value: string): void {
-    window.localStorage.setItem(key, value)
+    try {
+      window.localStorage.setItem(key, value)
+    } catch {
+      // Ignore storage errors (e.g. QuotaExceededError, SecurityError)
+    }
   }
 
   remove(key: string): void {
-    window.localStorage.removeItem(key)
+    try {
+      window.localStorage.removeItem(key)
+    } catch {
+      // Ignore storage errors (e.g. SecurityError)
+    }
   }
 }
 
@@ -34,9 +46,20 @@ export class InMemoryStorage implements SDKStorage {
   }
 }
 
+const STORAGE_PROBE_KEY = '__lifi_storage_test__'
+
 export function createDefaultStorage(): SDKStorage {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    return new LocalStorageAdapter()
+  if (typeof window !== 'undefined') {
+    try {
+      const storage = window.localStorage
+      if (storage) {
+        storage.setItem(STORAGE_PROBE_KEY, STORAGE_PROBE_KEY)
+        storage.removeItem(STORAGE_PROBE_KEY)
+        return new LocalStorageAdapter()
+      }
+    } catch {
+      // Fall back to InMemoryStorage when localStorage is blocked or unavailable
+    }
   }
   return new InMemoryStorage()
 }
