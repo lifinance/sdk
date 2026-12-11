@@ -8,6 +8,7 @@ export class LocalStorageAdapter implements SDKStorage {
   // In-memory overlay for writes/removals that fail (e.g. QuotaExceededError).
   // `null` acts as a tombstone when `removeItem` fails.
   private fallback = new Map<string, string | null>()
+  private warned = false
 
   get(key: string): string | null {
     if (this.fallback.has(key)) {
@@ -25,7 +26,7 @@ export class LocalStorageAdapter implements SDKStorage {
       window.localStorage.setItem(key, value)
       this.fallback.delete(key)
     } catch {
-      this.fallback.set(key, value)
+      this.setFallback(key, value)
     }
   }
 
@@ -34,8 +35,18 @@ export class LocalStorageAdapter implements SDKStorage {
       window.localStorage.removeItem(key)
       this.fallback.delete(key)
     } catch {
-      this.fallback.set(key, null)
+      this.setFallback(key, null)
     }
+  }
+
+  private setFallback(key: string, value: string | null): void {
+    if (!this.warned) {
+      this.warned = true
+      console.warn(
+        '@lifi/sdk: localStorage write failed, falling back to in-memory storage.'
+      )
+    }
+    this.fallback.set(key, value)
   }
 }
 
