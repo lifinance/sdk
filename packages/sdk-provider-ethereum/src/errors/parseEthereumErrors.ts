@@ -138,6 +138,15 @@ const handleSpecificErrors = async (
     return e
   }
 
+  // A wallet can reject with only this text and no EIP-1193 code. The whole
+  // message must match, so a longer error that contains these words does not count.
+  if (
+    typeof e.message === 'string' &&
+    e.message.trim() === 'User rejected the request'
+  ) {
+    return new TransactionError(LiFiErrorCode.SignatureRejected, e.message, e)
+  }
+
   return new UnknownError(e.message || ErrorMessage.UnknownError, e)
 }
 
