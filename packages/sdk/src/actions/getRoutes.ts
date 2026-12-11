@@ -22,11 +22,14 @@ export const getRoutes = async (
   if (!isRoutesRequest(params)) {
     throw new SDKError(new ValidationError('Invalid routes request.'))
   }
-  // apply defaults
-  params.options = {
-    integrator: client.config.integrator,
-    ...client.config.routeOptions,
-    ...params.options,
+  // apply defaults without mutating caller params
+  const body: RoutesRequest = {
+    ...params,
+    options: {
+      integrator: client.config.integrator,
+      ...client.config.routeOptions,
+      ...params.options,
+    },
   }
 
   return await request<RoutesResponse>(
@@ -37,7 +40,7 @@ export const getRoutes = async (
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(params),
+      body: JSON.stringify(body),
       signal: options?.signal,
     }
   )

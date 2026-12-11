@@ -53,18 +53,27 @@ export const getContractCallsQuote = async (
       )
     )
   }
-  // apply defaults
+  // apply defaults without mutating caller params
   // option.order is not used in this endpoint
-  params.integrator ??= client.config.integrator
-  params.slippage ??= client.config.routeOptions?.slippage
-  params.referrer ??= client.config.routeOptions?.referrer
-  params.fee ??= client.config.routeOptions?.fee
-  params.allowBridges ??= client.config.routeOptions?.bridges?.allow
-  params.denyBridges ??= client.config.routeOptions?.bridges?.deny
-  params.preferBridges ??= client.config.routeOptions?.bridges?.prefer
-  params.allowExchanges ??= client.config.routeOptions?.exchanges?.allow
-  params.denyExchanges ??= client.config.routeOptions?.exchanges?.deny
-  params.preferExchanges ??= client.config.routeOptions?.exchanges?.prefer
+  const body: ContractCallsQuoteRequest = {
+    ...params,
+    integrator: params.integrator ?? client.config.integrator,
+    slippage: params.slippage ?? client.config.routeOptions?.slippage,
+    referrer: params.referrer ?? client.config.routeOptions?.referrer,
+    fee: params.fee ?? client.config.routeOptions?.fee,
+    allowBridges:
+      params.allowBridges ?? client.config.routeOptions?.bridges?.allow,
+    denyBridges:
+      params.denyBridges ?? client.config.routeOptions?.bridges?.deny,
+    preferBridges:
+      params.preferBridges ?? client.config.routeOptions?.bridges?.prefer,
+    allowExchanges:
+      params.allowExchanges ?? client.config.routeOptions?.exchanges?.allow,
+    denyExchanges:
+      params.denyExchanges ?? client.config.routeOptions?.exchanges?.deny,
+    preferExchanges:
+      params.preferExchanges ?? client.config.routeOptions?.exchanges?.prefer,
+  }
   // send request
   return await request<LiFiStep>(
     client.config,
@@ -74,7 +83,7 @@ export const getContractCallsQuote = async (
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(params),
+      body: JSON.stringify(body),
       signal: options?.signal,
     }
   )
