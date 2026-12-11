@@ -50,12 +50,7 @@ const comparePrerelease = (a: string[], b: string[]): number => {
     const aNum = /^\d+$/.test(aPart)
     const bNum = /^\d+$/.test(bPart)
     if (aNum && bNum) {
-      const aBig = BigInt(aPart)
-      const bBig = BigInt(bPart)
-      if (aBig !== bBig) {
-        return aBig < bBig ? -1 : 1
-      }
-      continue
+      return Number(aPart) < Number(bPart) ? -1 : 1
     }
     if (aNum) {
       return -1

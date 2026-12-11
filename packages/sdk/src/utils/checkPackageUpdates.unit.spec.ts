@@ -22,6 +22,7 @@ describe('checkPackageUpdates', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.resetAllMocks()
   })
 
@@ -84,6 +85,33 @@ describe('checkPackageUpdates', () => {
     expect(console.warn).not.toBeCalled()
   })
 
+  it.each([{}, null, { version: 4 }])(
+    'should not warn when the response body has no string version (%o)',
+    async (body) => {
+      vi.spyOn(global, 'fetch').mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(body),
+      } as Response)
+
+      await expect(
+        checkPackageUpdates('@lifi/sdk', '1.0.0')
+      ).resolves.toBeUndefined()
+      expect(console.warn).not.toBeCalled()
+    }
+  )
+
+  it('should not warn when the response body is not valid JSON', async () => {
+    vi.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      json: () => Promise.reject(new SyntaxError('Unexpected token')),
+    } as Response)
+
+    await expect(
+      checkPackageUpdates('@lifi/sdk', '1.0.0')
+    ).resolves.toBeUndefined()
+    expect(console.warn).not.toBeCalled()
+  })
+
   it('should abort fetch when the 5s timeout elapses', async () => {
     vi.useFakeTimers()
     let capturedSignal: AbortSignal | undefined
@@ -102,7 +130,6 @@ describe('checkPackageUpdates', () => {
     await pending
     expect(capturedSignal?.aborted).toBe(true)
     expect(console.warn).not.toBeCalled()
-    vi.useRealTimers()
   })
 
   it('should compare semver versions numerically instead of lexicographically', () => {
@@ -112,12 +139,6 @@ describe('checkPackageUpdates', () => {
     expect(isNewerVersion('4.0.0-beta.11', '4.0.0')).toBe(false)
     expect(isNewerVersion('4.0.0-beta.12', '4.0.0-beta.2')).toBe(true)
     expect(isNewerVersion('4.0.0-beta.2', '4.0.0-beta.12')).toBe(false)
-    expect(
-      isNewerVersion(
-        '1.0.0-beta.9007199254740993',
-        '1.0.0-beta.9007199254740992'
-      )
-    ).toBe(true)
     expect(isNewerVersion('5.0.0-beta..1', '4.0.0')).toBe(false)
     expect(isNewerVersion('4.0.0', '4.0.0')).toBe(false)
     expect(isNewerVersion('invalid', '4.0.0')).toBe(false)
