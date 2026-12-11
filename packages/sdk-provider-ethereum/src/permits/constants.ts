@@ -44,12 +44,16 @@ export const EIP712_DOMAIN_TYPEHASH =
 export const EIP712_DOMAIN_TYPEHASH_WITH_SALT =
   '0x36c25de3e541d5d970f66e4210d728721220fff5c077cc6cd008b3a0c62adab7' as Hex
 
-export const EIP712_DOMAINS_WITHOUT_VERSION: Hex[] = [
-  /** @signature 'EIP712Domain(string name,uint chainId,address verifyingContract)' */
-  '0x797cfab58fcb15f590eb8e4252d5c228ff88f94f907e119e80c4393a946e8f35' as Hex,
-  /** @signature 'EIP712Domain(string name,uint256 chainId,address verifyingContract)' */
-  '0x8cad95687ba82c2ce50e74f7b754645e5117c3a5bec8151c0726d5857980a866' as Hex,
-]
+/**
+ * EIP-712 domain typehash without version
+ * @link https://eips.ethereum.org/EIPS/eip-712#specification
+ *
+ * keccak256(toBytes(
+ *   'EIP712Domain(string name,uint256 chainId,address verifyingContract)'
+ * ))
+ */
+export const EIP712_DOMAIN_TYPEHASH_WITHOUT_VERSION =
+  '0x8cad95687ba82c2ce50e74f7b754645e5117c3a5bec8151c0726d5857980a866' as Hex
 
 /**
  * @signature Permit(address holder,address spender,uint256 nonce,uint256 expiry,bool allowed)
