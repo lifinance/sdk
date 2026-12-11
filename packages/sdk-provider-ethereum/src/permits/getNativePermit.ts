@@ -7,7 +7,6 @@ import {
   parseAbiParameters,
   toBytes,
   toHex,
-  zeroHash,
 } from 'viem'
 import { multicall, readContract } from 'viem/actions'
 import { getMulticallAddress } from '../actions/getMulticallAddress.js'
@@ -46,27 +45,12 @@ function makeDomainSeparator({
   withSalt = false,
 }: {
   name: string
-  version?: string
+  version: string
   chainId: number
   verifyingContract: Address
   withSalt?: boolean
 }): Hex {
   const nameHash = keccak256(toBytes(name))
-
-  if (version === undefined) {
-    return keccak256(
-      encodeAbiParameters(
-        parseAbiParameters('bytes32, bytes32, uint256, address'),
-        [
-          EIP712_DOMAIN_TYPEHASH_WITHOUT_VERSION,
-          nameHash,
-          BigInt(chainId),
-          verifyingContract,
-        ]
-      )
-    )
-  }
-
   const versionHash = keccak256(toBytes(version))
 
   const encoded = withSalt
@@ -92,6 +76,28 @@ function makeDomainSeparator({
       )
 
   return keccak256(encoded)
+}
+
+function makeVersionlessDomainSeparator({
+  name,
+  chainId,
+  verifyingContract,
+}: {
+  name: string
+  chainId: number
+  verifyingContract: Address
+}): Hex {
+  return keccak256(
+    encodeAbiParameters(
+      parseAbiParameters('bytes32, bytes32, uint256, address'),
+      [
+        EIP712_DOMAIN_TYPEHASH_WITHOUT_VERSION,
+        keccak256(toBytes(name)),
+        BigInt(chainId),
+        verifyingContract,
+      ]
+    )
+  )
 }
 
 export function validateDomainSeparator({
@@ -144,7 +150,7 @@ export function validateDomainSeparator({
     }
   }
 
-  const versionlessDS = makeDomainSeparator({
+  const versionlessDS = makeVersionlessDomainSeparator({
     name,
     chainId,
     verifyingContract,
@@ -183,28 +189,25 @@ const buildEIP5267Domain = (
   const hasVerifyingContract = (fieldsMask & 0x08) !== 0
   const hasSalt = (fieldsMask & 0x10) !== 0
 
+  // Require a chain binding, so a permit can't be replayed on another chain
   if (
+    !hasName ||
+    !hasVerifyingContract ||
+    (!hasChainId && !hasSalt) ||
     (hasChainId && Number(tokenChainId) !== chainId) ||
-    (hasVerifyingContract &&
-      verifyingContract.toLowerCase() !== tokenAddress.toLowerCase())
+    verifyingContract.toLowerCase() !== tokenAddress.toLowerCase()
   ) {
     return undefined
   }
 
-  const domain: TypedDataDomain = {}
-  if (hasName) {
-    domain.name = name
-  }
+  const domain: TypedDataDomain = { name, verifyingContract: tokenAddress }
   if (hasVersion) {
     domain.version = version
   }
   if (hasChainId) {
     domain.chainId = chainId
   }
-  if (hasVerifyingContract) {
-    domain.verifyingContract = tokenAddress
-  }
-  if (hasSalt && salt !== zeroHash) {
+  if (hasSalt) {
     domain.salt = salt
   }
   return domain

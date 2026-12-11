@@ -4,6 +4,7 @@ import {
   type Client,
   encodeAbiParameters,
   hashDomain,
+  type Hex,
   keccak256,
   pad,
   parseAbiParameters,
@@ -206,5 +207,154 @@ describe('getNativePermit EIP-5267 fields bitmap', () => {
       verifyingContract: TOKEN,
     })
     expect('version' in (permit?.domain ?? {})).toBe(false)
+  })
+})
+
+describe('getNativePermit EIP-5267 domain validation', () => {
+  const MULTICALL: Address = '0xcA11bde05977b3631167028862bE2a173976CA11'
+  const SALT = pad(toHex(1), { size: 32 })
+
+  const getPermit = () =>
+    getNativePermit({} as Client, {
+      client: {} as SDKClient,
+      viemClient: {} as Client,
+      chainId: 1,
+      tokenAddress: TOKEN,
+      spenderAddress: SPENDER,
+      amount: 100n,
+      ownerAddress: OWNER,
+    })
+
+  const mockEip5267 = (fields: string, chainId = 1n, salt: Hex = zeroHash) =>
+    vi.mocked(getActionWithFallback).mockResolvedValueOnce([
+      {
+        status: 'success',
+        result: [fields, 'Token', '1', chainId, TOKEN, salt, []],
+      },
+      { status: 'success', result: 7n },
+    ])
+
+  beforeEach(() => {
+    vi.resetAllMocks()
+    vi.mocked(canAccountUseNativePermits).mockResolvedValue(true)
+    vi.mocked(getMulticallAddress).mockResolvedValue(MULTICALL)
+  })
+
+  it('includes version, chainId and salt when fields is 0x1f', async () => {
+    mockEip5267('0x1f', 1n, SALT)
+
+    const permit = await getPermit()
+
+    expect(permit?.domain).toEqual({
+      name: 'Token',
+      version: '1',
+      chainId: 1,
+      verifyingContract: TOKEN,
+      salt: SALT,
+    })
+  })
+
+  it('keeps a declared zero salt', async () => {
+    mockEip5267('0x1b')
+
+    const permit = await getPermit()
+
+    expect(permit?.domain).toEqual({
+      name: 'Token',
+      version: '1',
+      verifyingContract: TOKEN,
+      salt: zeroHash,
+    })
+  })
+
+  it('uses the standard domain when fields is 0x0f', async () => {
+    mockEip5267('0x0f')
+
+    const permit = await getPermit()
+
+    expect(permit?.domain).toEqual({
+      name: 'Token',
+      version: '1',
+      chainId: 1,
+      verifyingContract: TOKEN,
+    })
+  })
+
+  it.each([
+    ['the chainId does not match', '0x0f', 10n],
+    ['the domain has neither chainId nor salt', '0x0b', 1n],
+  ])('returns undefined when %s', async (_, fields, chainId) => {
+    mockEip5267(fields, chainId)
+
+    expect(await getPermit()).toBeUndefined()
+  })
+
+  it('falls back to DOMAIN_SEPARATOR when fields is 0x00', async () => {
+    const domain = {
+      name: 'Token',
+      version: '1',
+      chainId: 1,
+      verifyingContract: TOKEN,
+    }
+    mockEip5267('0x00')
+    vi.mocked(getActionWithFallback).mockResolvedValueOnce([
+      { status: 'success', result: domain.name },
+      {
+        status: 'success',
+        result: hashDomain({
+          domain: { ...domain, chainId: 1n },
+          types: {
+            EIP712Domain: [
+              { name: 'name', type: 'string' },
+              { name: 'version', type: 'string' },
+              { name: 'chainId', type: 'uint256' },
+              { name: 'verifyingContract', type: 'address' },
+            ],
+          },
+        }),
+      },
+      { status: 'failure', error: new Error('no PERMIT_TYPEHASH') },
+      { status: 'success', result: 7n },
+      { status: 'success', result: domain.version },
+    ])
+
+    const permit = await getPermit()
+
+    expect(permit?.domain).toEqual(domain)
+  })
+
+  it('accepts a versionless DOMAIN_SEPARATOR when eip712Domain() is missing', async () => {
+    const domain = { name: 'Token', chainId: 1, verifyingContract: TOKEN }
+    vi.mocked(getActionWithFallback)
+      .mockResolvedValueOnce([
+        { status: 'failure', error: new Error('no eip712Domain') },
+        { status: 'success', result: 7n },
+      ])
+      .mockRejectedValueOnce(new Error('no eip712Domain'))
+      .mockResolvedValueOnce(7n)
+      .mockResolvedValueOnce([
+        { status: 'success', result: domain.name },
+        {
+          status: 'success',
+          result: hashDomain({
+            domain: { ...domain, chainId: 1n },
+            types: {
+              EIP712Domain: [
+                { name: 'name', type: 'string' },
+                { name: 'chainId', type: 'uint256' },
+                { name: 'verifyingContract', type: 'address' },
+              ],
+            },
+          }),
+        },
+        { status: 'failure', error: new Error('no PERMIT_TYPEHASH') },
+        { status: 'success', result: 7n },
+        { status: 'failure', error: new Error('no version') },
+      ])
+
+    const permit = await getPermit()
+
+    expect(permit?.domain).toEqual(domain)
+    expect(permit?.message.nonce).toBe('7')
   })
 })
