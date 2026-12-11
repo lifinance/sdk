@@ -7,7 +7,6 @@ import {
   parseAbiParameters,
   toBytes,
   toHex,
-  zeroHash,
 } from 'viem'
 import { multicall, readContract } from 'viem/actions'
 import { getMulticallAddress } from '../actions/getMulticallAddress.js'
@@ -19,6 +18,7 @@ import {
   eip2612Types,
   EIP712_DOMAIN_TYPEHASH,
   EIP712_DOMAIN_TYPEHASH_WITH_SALT,
+  EIP712_DOMAIN_TYPEHASH_WITHOUT_VERSION,
 } from './constants.js'
 import type { NativePermitData } from './types.js'
 
@@ -78,7 +78,29 @@ function makeDomainSeparator({
   return keccak256(encoded)
 }
 
-function validateDomainSeparator({
+function makeVersionlessDomainSeparator({
+  name,
+  chainId,
+  verifyingContract,
+}: {
+  name: string
+  chainId: number
+  verifyingContract: Address
+}): Hex {
+  return keccak256(
+    encodeAbiParameters(
+      parseAbiParameters('bytes32, bytes32, uint256, address'),
+      [
+        EIP712_DOMAIN_TYPEHASH_WITHOUT_VERSION,
+        keccak256(toBytes(name)),
+        BigInt(chainId),
+        verifyingContract,
+      ]
+    )
+  )
+}
+
+export function validateDomainSeparator({
   name,
   version,
   chainId,
@@ -98,6 +120,8 @@ function validateDomainSeparator({
     }
   }
 
+  const target = domainSeparator.toLowerCase()
+
   for (const withSalt of [false, true]) {
     const computedDS = makeDomainSeparator({
       name,
@@ -106,7 +130,7 @@ function validateDomainSeparator({
       verifyingContract,
       withSalt,
     })
-    if (domainSeparator.toLowerCase() === computedDS.toLowerCase()) {
+    if (target === computedDS.toLowerCase()) {
       return {
         isValid: true,
         domain: withSalt
@@ -126,10 +150,67 @@ function validateDomainSeparator({
     }
   }
 
+  const versionlessDS = makeVersionlessDomainSeparator({
+    name,
+    chainId,
+    verifyingContract,
+  })
+  if (target === versionlessDS.toLowerCase()) {
+    return {
+      isValid: true,
+      domain: {
+        name,
+        chainId,
+        verifyingContract,
+      },
+    }
+  }
+
   return {
     isValid: false,
     domain: {},
   }
+}
+
+const buildEIP5267Domain = (
+  fields: Hex,
+  name: string,
+  version: string,
+  tokenChainId: bigint,
+  verifyingContract: Address,
+  salt: Hex,
+  chainId: number,
+  tokenAddress: Address
+): TypedDataDomain | undefined => {
+  const fieldsMask = Number(fields)
+  const hasName = (fieldsMask & 0x01) !== 0
+  const hasVersion = (fieldsMask & 0x02) !== 0
+  const hasChainId = (fieldsMask & 0x04) !== 0
+  const hasVerifyingContract = (fieldsMask & 0x08) !== 0
+  const hasSalt = (fieldsMask & 0x10) !== 0
+
+  // Require a chain binding, so a permit can't be replayed on another chain
+  if (
+    !hasName ||
+    !hasVerifyingContract ||
+    (!hasChainId && !hasSalt) ||
+    (hasChainId && Number(tokenChainId) !== chainId) ||
+    verifyingContract.toLowerCase() !== tokenAddress.toLowerCase()
+  ) {
+    return undefined
+  }
+
+  const domain: TypedDataDomain = { name, verifyingContract: tokenAddress }
+  if (hasVersion) {
+    domain.version = version
+  }
+  if (hasChainId) {
+    domain.chainId = chainId
+  }
+  if (hasSalt) {
+    domain.salt = salt
+  }
+  return domain
 }
 
 /**
@@ -189,7 +270,7 @@ const getEIP712DomainData = async (
           throw new Error('EIP-5267 multicall failed')
         }
 
-        const [, name, version, tokenChainId, verifyingContract, salt] =
+        const [fields, name, version, tokenChainId, verifyingContract, salt] =
           eip712DomainResult.result as [
             Hex,
             string,
@@ -200,29 +281,19 @@ const getEIP712DomainData = async (
             bigint[],
           ]
 
-        if (
-          Number(tokenChainId) !== chainId ||
-          verifyingContract.toLowerCase() !== tokenAddress.toLowerCase()
-        ) {
+        const domain = buildEIP5267Domain(
+          fields,
+          name,
+          version,
+          tokenChainId,
+          verifyingContract,
+          salt,
+          chainId,
+          tokenAddress
+        )
+        if (!domain) {
           return undefined
         }
-
-        // Build domain object directly from EIP-5267 data
-        // Use the actual salt value returned by EIP-5267 - this is the canonical salt that the contract uses
-        const hasSalt = salt !== zeroHash
-        const domain = hasSalt
-          ? {
-              name,
-              version,
-              verifyingContract: tokenAddress,
-              salt,
-            }
-          : {
-              name,
-              version,
-              chainId,
-              verifyingContract: tokenAddress,
-            }
 
         return {
           name,
@@ -262,32 +333,22 @@ const getEIP712DomainData = async (
       return undefined
     }
 
-    const [, name, version, tokenChainId, verifyingContract, salt] =
+    const [fields, name, version, tokenChainId, verifyingContract, salt] =
       eip712DomainResult.value
 
-    if (
-      Number(tokenChainId) !== chainId ||
-      verifyingContract.toLowerCase() !== tokenAddress.toLowerCase()
-    ) {
+    const domain = buildEIP5267Domain(
+      fields,
+      name,
+      version,
+      tokenChainId,
+      verifyingContract,
+      salt,
+      chainId,
+      tokenAddress
+    )
+    if (!domain) {
       return undefined
     }
-
-    // Build domain object directly from EIP-5267 data
-    // Use the actual salt value returned by EIP-5267 - this is the canonical salt that the contract uses
-    const hasSalt = salt !== zeroHash
-    const domain = hasSalt
-      ? {
-          name,
-          version,
-          verifyingContract: tokenAddress,
-          salt,
-        }
-      : {
-          name,
-          version,
-          chainId,
-          verifyingContract: tokenAddress,
-        }
 
     return {
       name,

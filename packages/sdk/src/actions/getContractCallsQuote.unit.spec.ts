@@ -142,6 +142,30 @@ describe('getContractCallsQuote', () => {
       expect(capturedOptions.signal).toBeDefined()
       expect(capturedOptions.signal).toBeInstanceOf(AbortSignal)
     })
+
+    it('applies defaults without mutating frozen caller params', async () => {
+      let sentBody: Record<string, unknown> | undefined
+      server.use(
+        http.post(
+          `${client.config.apiUrl}/quote/contractCalls`,
+          async ({ request }) => {
+            sentBody = (await request.json()) as Record<string, unknown>
+            return HttpResponse.json(mockLiFiStep)
+          }
+        )
+      )
+
+      const request = Object.freeze(
+        createMockContractCallsRequest({ referrer: undefined })
+      )
+
+      await getContractCallsQuote(client, request)
+
+      expect('integrator' in request).toBe(false)
+      expect('referrer' in request).toBe(true)
+      expect(sentBody?.integrator).toBe(client.config.integrator)
+      expect(sentBody?.fromAmount).toBe('1000000')
+    })
   })
 
   describe('validation scenarios', () => {

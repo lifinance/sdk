@@ -14,19 +14,17 @@ export const getTools = async (
   params?: ToolsRequest,
   options?: RequestOptions
 ): Promise<ToolsResponse> => {
+  const queryParams: Record<string, string> = {}
   if (params) {
-    for (const key of Object.keys(params)) {
-      const value = params[key as keyof ToolsRequest]
-      if (value === undefined || value === null) {
-        delete params[key as keyof ToolsRequest]
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== null) {
+        queryParams[key] = String(value)
       }
     }
   }
   return await request<ToolsResponse>(
     client.config,
-    `${client.config.apiUrl}/tools?${new URLSearchParams(
-      params as Record<string, string>
-    )}`,
+    `${client.config.apiUrl}/tools?${new URLSearchParams(queryParams)}`,
     {
       signal: options?.signal,
     }

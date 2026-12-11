@@ -1,5 +1,18 @@
 # @lifi/sdk-provider-sui
 
+## 4.3.0
+
+### Minor Changes
+
+- [#566](https://github.com/lifinance/sdk/pull/566) [`75dc427`](https://github.com/lifinance/sdk/commit/75dc4270634444d58ff992599850193710607232) Thanks [@chybisov](https://github.com/chybisov)! - Move to `@mysten/sui` 3. If you give the provider your own Sui client or signer, upgrade `@mysten/sui` to 3 too, so that both use the same copy.
+
+- [#566](https://github.com/lifinance/sdk/pull/566) [`75dc427`](https://github.com/lifinance/sdk/commit/75dc4270634444d58ff992599850193710607232) Thanks [@chybisov](https://github.com/chybisov)! - A resumed Sui transaction now verifies its stored signature on a node. zkLogin signatures (for example Slush social login) and address-alias signatures now pass, so the SDK can send the stored transaction again after a page reload.
+
+### Patch Changes
+
+- Updated dependencies [[`09fa8a3`](https://github.com/lifinance/sdk/commit/09fa8a35f30fe67f136cd6d6c7bd32c23f1b8c1f)]:
+  - @lifi/sdk@4.14.0
+
 ## 4.2.12
 
 ### Patch Changes

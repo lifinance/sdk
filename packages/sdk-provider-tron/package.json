@@ -1,6 +1,6 @@
 {
   "name": "@lifi/sdk-provider-tron",
-  "version": "4.1.11",
+  "version": "4.1.12",
   "description": "LI.FI Tron SDK Provider for Any-to-Any Cross-Chain-Swap",
   "homepage": "https://github.com/lifinance/sdk",
   "bugs": {
@@ -40,8 +40,7 @@
     "test:unit": "pnpm test .unit.spec.ts --passWithNoTests",
     "check:types": "tsc --noEmit && tsc -p tsconfig.spec.json --noEmit",
     "check:types:specs": "tsc -p tsconfig.spec.json --noEmit",
-    "check:circular-deps": "madge --circular $(find ./src -name '*.ts')",
-    "check:circular-deps-graph": "madge --circular $(find ./src -name '*.ts') --image graph.svg",
+    "check:circular-deps-graph": "../../scripts/circular-deps-graph.sh",
     "watch": "tsdown --watch"
   },
   "dependencies": {
@@ -50,12 +49,11 @@
     "tronweb": "^6.5.2"
   },
   "devDependencies": {
-    "@vitest/coverage-v8": "^5.1.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "cpy-cli": "^7.0.0",
-    "madge": "^8.0.0",
     "tsdown": "^0.23.7",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   },
   "publishConfig": {
     "access": "public"

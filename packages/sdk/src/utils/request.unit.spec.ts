@@ -89,6 +89,105 @@ describe('request new', () => {
     expect(response).toEqual(successResponse)
   })
 
+  it('should not mutate caller options or headers', async () => {
+    const url = `${client.config.apiUrl}/advanced/routes`
+    server.use(http.post(url, () => HttpResponse.json({ ok: true })))
+
+    const headers = Object.freeze({ 'x-custom': '1' })
+    const options: ExtendedRequestInit = Object.freeze({
+      method: 'POST',
+      headers,
+    })
+
+    const response = await request<{ ok: boolean }>(client.config, url, options)
+    expect(response).toEqual({ ok: true })
+    expect(options.retries).toBeUndefined()
+    expect(options.headers).toBe(headers)
+  })
+
+  it('should preserve Headers instance and tuple array headers', async () => {
+    const url = `${client.config.apiUrl}/advanced/routes`
+    let seenHeaders: Headers | undefined
+
+    server.use(
+      http.post(url, ({ request: req }) => {
+        seenHeaders = req.headers
+        return HttpResponse.json({ ok: true })
+      })
+    )
+
+    await request(client.config, url, {
+      method: 'POST',
+      headers: new Headers({ 'x-from-headers': 'yes' }),
+    })
+    expect(seenHeaders?.get('x-from-headers')).toBe('yes')
+    expect(seenHeaders?.get('x-lifi-integrator')).toBe(client.config.integrator)
+
+    await request(client.config, url, {
+      method: 'POST',
+      headers: [
+        ['Accept', 'application/json'],
+        ['Accept', 'text/plain'],
+        ['X-LiFi-Integrator', 'stale-integrator'],
+      ],
+    })
+    expect(seenHeaders?.get('accept')).toBe('application/json, text/plain')
+    expect(seenHeaders?.get('x-lifi-integrator')).toBe(client.config.integrator)
+  })
+
+  it('should let the SDK value replace a plain-object header in another case', async () => {
+    const url = `${client.config.apiUrl}/advanced/routes`
+    let seenHeaders: Headers | undefined
+    server.use(
+      http.post(url, ({ request: req }) => {
+        seenHeaders = req.headers
+        return HttpResponse.json({ ok: true })
+      })
+    )
+
+    await request({ ...client.config, apiKey: 'sdk-apikey' }, url, {
+      method: 'POST',
+      headers: { 'X-LiFi-Api-Key': 'stale' },
+    })
+
+    expect(seenHeaders?.get('x-lifi-api-key')).toBe('sdk-apikey')
+  })
+
+  it('should pass normalized headers to requestInterceptor and send what it returns', async () => {
+    const url = `${client.config.apiUrl}/advanced/routes`
+    let seenHeaders: Headers | undefined
+    server.use(
+      http.post(url, ({ request: req }) => {
+        seenHeaders = req.headers
+        return HttpResponse.json({ ok: true })
+      })
+    )
+
+    let interceptedHeaders: ExtendedRequestInit['headers']
+    await request(
+      {
+        ...client.config,
+        requestInterceptor: (init) => {
+          interceptedHeaders = init.headers
+          return {
+            ...init,
+            headers: { ...init.headers, 'x-intercepted': 'yes' },
+          }
+        },
+      },
+      url,
+      { method: 'POST', headers: new Headers({ 'X-Custom': '1' }) }
+    )
+
+    expect(interceptedHeaders).toEqual({
+      'x-custom': '1',
+      'x-lifi-integrator': client.config.integrator,
+      'x-lifi-sdk': version,
+    })
+    expect(seenHeaders?.get('x-custom')).toBe('1')
+    expect(seenHeaders?.get('x-intercepted')).toBe('yes')
+  })
+
   describe('when dealing with errors', () => {
     it('should throw an error if the Integrator property is missing from the config', async () => {
       const originalIntegrator = client.config.integrator
