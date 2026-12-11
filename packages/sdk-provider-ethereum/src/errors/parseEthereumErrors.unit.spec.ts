@@ -10,6 +10,7 @@ import {
   type LiFiStep,
   SDKError,
   TransactionError,
+  UnknownError,
 } from '@lifi/sdk'
 import {
   AtomicReadyWalletRejectedUpgradeError,
@@ -269,6 +270,30 @@ describe('parseEVMStepErrors', () => {
         assertSDKError(parsedError)
         expect(parsedError.code).toBe(LiFiErrorCode.SignatureRejected)
         expect(parsedError.cause?.cause).toBe(error)
+      })
+    })
+
+    describe('when the message is only "User rejected the request"', () => {
+      it('maps it to SignatureRejected', async () => {
+        const rejection = new Error('User rejected the request')
+
+        const parsedError = await parseEthereumErrors(rejection)
+
+        assertSDKError(parsedError)
+        expect(parsedError.cause).toBeInstanceOf(TransactionError)
+        expect(parsedError.code).toBe(LiFiErrorCode.SignatureRejected)
+        expect(parsedError.cause.cause).toBe(rejection)
+      })
+
+      it('does not treat a longer message that contains that text as a rejection', async () => {
+        const error = new Error(
+          'User rejected the request: the node refused the call'
+        )
+
+        const parsedError = await parseEthereumErrors(error)
+
+        assertSDKError(parsedError)
+        expect(parsedError.cause).toBeInstanceOf(UnknownError)
       })
     })
   })
