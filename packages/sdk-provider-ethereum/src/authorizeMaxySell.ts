@@ -10,6 +10,7 @@ import { verifyMaxySellLock } from './verifyMaxySellLock.js'
 /** maxy-labs payer binding: nonce >> 128 == first 16 bytes of keccak256(tag || payer scriptPubKey). */
 const MAXY_PAYER_TAG = 'MAXY_BTC_PAYER_V1'
 
+/** @experimental */
 export interface AuthorizedMaxySell {
   readonly intentHash: Hex
   readonly signature: Hex
@@ -48,7 +49,10 @@ function isSegwitV0Script(script: Uint8Array): boolean {
 
 /** First wallet: authorize a direct sell. Submit the returned signature and original order
  * through the integrator's backend; never put the Maxy server key in the SDK. Pass this
- * authorization (not a partner response) to signMaxySellPayment once the solver commits. */
+ * authorization (not a partner response) to signMaxySellPayment once the solver commits.
+ *
+ * @experimental Maxy sell is disabled in the backend until rollout; this API may change.
+ */
 export async function authorizeMaxySell({
   payerAddress,
   terms: requested,

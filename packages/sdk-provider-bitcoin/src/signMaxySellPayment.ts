@@ -87,7 +87,17 @@ function extractP2wpkhPartialSig(
   return [{ pubkey, signature }]
 }
 
-/** Build locally from wallet-selected funding transactions. Never accept a prepared partner PSBT or broadcast. */
+/**
+ * Build locally from wallet-selected funding transactions. Never accept a prepared partner PSBT or broadcast.
+ *
+ * One payment per intent: the settler fills an intent once, so a second payment to the same
+ * deposit for the same `intentHash` is not credited. This function cannot see payments signed
+ * elsewhere (another tab, device, or an earlier attempt) and does not enforce this. Callers must
+ * keep the first signed transaction per `intentHash` and, on retry, rebroadcast or fee-bump
+ * (RBF, same inputs) that transaction instead of calling this again with different funding.
+ *
+ * @experimental Maxy sell is disabled in the backend until rollout; this API may change.
+ */
 export async function signMaxySellPayment({
   authorization,
   depositAddress,
@@ -134,11 +144,17 @@ export async function signMaxySellPayment({
   }
   const psbt = new Psbt({ network: networks.bitcoin })
   let total = 0n
+  const outpoints = new Set<string>()
   for (const { transactionHex, vout } of funding) {
     if (!Number.isSafeInteger(vout) || vout < 0) {
       throw new Error('Funding output does not belong to the paying wallet.')
     }
     const previous = Transaction.fromHex(transactionHex)
+    const outpoint = `${previous.getId()}:${vout}`
+    if (outpoints.has(outpoint)) {
+      throw new Error('Duplicate Maxy funding outpoint.')
+    }
+    outpoints.add(outpoint)
     const output = previous.outs[vout]
     if (
       !output ||

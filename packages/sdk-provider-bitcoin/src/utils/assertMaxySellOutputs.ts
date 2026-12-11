@@ -21,6 +21,8 @@ function paymentScript(mainnetAddress: string): Uint8Array {
  * solver's on-chain payout lock, obtain the deposit address and exact sats
  * from that lock, and obtain the change address from the paying wallet.
  * This does not verify the lock, expiry, input ownership, or network fee.
+ *
+ * @experimental Maxy sell is disabled in the backend until rollout; this API may change.
  */
 export function assertMaxySellOutputs(
   psbt: Pick<Psbt, 'txOutputs'>,

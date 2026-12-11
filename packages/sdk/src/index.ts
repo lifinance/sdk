@@ -23,6 +23,7 @@ export {
   submitMaxySell,
   getMaxySellOrder,
   getMaxySellPrice,
+  MaxySellRequestError,
   type MaxySellPrice,
   type MaxySellPriceRequest,
   type MaxySellRequest,

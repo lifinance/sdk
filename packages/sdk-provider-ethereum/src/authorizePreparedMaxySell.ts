@@ -13,7 +13,10 @@ function uint(value: string): bigint {
 }
 
 /** Authorize the server-prepared intent against the original request, not the echoed quote terms.
- * Nothing is submitted or broadcast. Keep the returned authorization for the Bitcoin wallet. */
+ * Nothing is submitted or broadcast. Keep the returned authorization for the Bitcoin wallet.
+ *
+ * @experimental Maxy sell is disabled in the backend until rollout; this API may change.
+ */
 export function authorizePreparedMaxySell({
   quote,
   requested,

@@ -22,9 +22,11 @@ import {
 } from 'viem/actions'
 import { getAction } from 'viem/utils'
 import {
+  MAX_QUOTE_TTL_SECONDS,
   MAXY_SETTLERS,
   type MaxySellTerms,
   MIN_BITCOIN_WINDOW_SAFETY_MARGIN_BLOCKS,
+  MIN_PRE_PAYMENT_SLACK_BLOCKS,
 } from './maxySellTerms.js'
 import { assertValidSignature } from './utils/isValidSignature.js'
 
@@ -410,7 +412,9 @@ function validateAndCanonicalizeIntent(
       MAX_SETTLEMENT_TIMEOUT_BLOCKS
     ) ||
     intent.settlementTimeoutBlocks <
-      intent.requiredConfirmations + MIN_BITCOIN_WINDOW_SAFETY_MARGIN_BLOCKS
+      intent.requiredConfirmations +
+        MIN_BITCOIN_WINDOW_SAFETY_MARGIN_BLOCKS +
+        MIN_PRE_PAYMENT_SLACK_BLOCKS
   ) {
     throw new Error('Invalid Maxy intent settlementTimeoutBlocks.')
   }
@@ -565,7 +569,7 @@ export async function signMaxySellIntent(
     if (
       !Number.isSafeInteger(prepared.expiresAt) ||
       BigInt(prepared.expiresAt) > canonicalIntent.deadline ||
-      prepared.expiresAt > Number(nowSeconds) + 90 ||
+      prepared.expiresAt > Number(nowSeconds) + MAX_QUOTE_TTL_SECONDS ||
       prepared.expiresAt <= Number(nowSeconds)
     ) {
       throw new Error('Prepared Maxy quote expired before signing.')
@@ -650,13 +654,13 @@ export async function signMaxySellIntent(
     prepared &&
     (!Number.isSafeInteger(prepared.expiresAt) ||
       BigInt(prepared.expiresAt) > canonicalIntent.deadline ||
-      prepared.expiresAt > Number(nowSeconds) + 90 ||
+      prepared.expiresAt > Number(nowSeconds) + MAX_QUOTE_TTL_SECONDS ||
       prepared.expiresAt <= Math.floor(Date.now() / 1000))
   ) {
     throw new Error('Prepared Maxy quote expired before signing.')
   }
 
-  const signature = await getAction(
+  const rawSignature = await getAction(
     walletClient,
     signTypedData,
     'signTypedData'
@@ -668,12 +672,12 @@ export async function signMaxySellIntent(
     message: canonicalIntent,
   })
 
-  assertValidSignature(signature)
-  await verifyMakerSignature(
+  assertValidSignature(rawSignature)
+  const signature = await verifyMakerSignature(
     publicClient,
     canonicalIntent.maker,
     localIntentHash,
-    signature
+    rawSignature
   )
   const signedAt = Math.floor(Date.now() / 1000)
   if (
@@ -697,7 +701,7 @@ async function verifyMakerSignature(
   maker: Address,
   digest: Hex,
   signature: Hex
-): Promise<void> {
+): Promise<Hex> {
   const makerCode = await getAction(
     publicClient,
     getCode,
@@ -713,11 +717,16 @@ async function verifyMakerSignature(
       )
     }
     const s = BigInt(`0x${signature.slice(66, 130)}`)
-    const v = Number.parseInt(signature.slice(130, 132), 16)
+    const rawV = Number.parseInt(signature.slice(130, 132), 16)
+    // Some wallets return the bare recovery id (0/1); the settler only accepts 27/28.
+    const v = rawV === 0 || rawV === 1 ? rawV + 27 : rawV
     if (s === 0n || s > SECP256K1_HALF_N || (v !== 27 && v !== 28)) {
       throw new Error(
-        'EOA wallet signature must have canonical EIP-2 low-s and v in {27, 28} for Maxy settler verification.'
+        'EOA wallet signature must have canonical EIP-2 low-s and v in {0, 1, 27, 28} for Maxy settler verification.'
       )
+    }
+    if (v !== rawV) {
+      signature = `${signature.slice(0, 130)}${v.toString(16)}` as Hex
     }
     let recovered: Address
     try {
@@ -732,7 +741,7 @@ async function verifyMakerSignature(
         'Wallet signature does not recover to approved maker address for intent hash.'
       )
     }
-    return
+    return signature
   }
 
   let magicValue: Hex
@@ -758,4 +767,5 @@ async function verifyMakerSignature(
       'Contract wallet did not return EIP-1271 magic value for intent signature.'
     )
   }
+  return signature
 }

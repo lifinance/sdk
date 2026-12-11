@@ -155,6 +155,9 @@ describe('direct Maxy sale: paying wallet', () => {
       signMaxySellPayment({ ...p, funding: [{ ...p.funding[0], vout: 1 }] })
     ).rejects.toThrow('Funding output')
     await expect(
+      signMaxySellPayment({ ...p, funding: [p.funding[0], p.funding[0]] })
+    ).rejects.toThrow('Duplicate Maxy funding outpoint')
+    await expect(
       signMaxySellPayment({
         ...p,
         authorization: {

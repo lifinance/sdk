@@ -9,7 +9,11 @@ import { request } from '../utils/request.js'
 
 type Hex = `0x${string}`
 
-/** Direct BTC sell. Amounts are decimal integers in the respective chain's base units. */
+/**
+ * Direct BTC sell. Amounts are decimal integers in the respective chain's base units.
+ *
+ * @experimental Maxy sell is disabled in the backend until rollout; this API may change.
+ */
 export interface MaxySellRequest {
   fromAddress: string
   toChainId: number
@@ -19,10 +23,12 @@ export interface MaxySellRequest {
   minToAmount: string
 }
 
+/** @experimental */
 export type MaxySellPriceRequest = Pick<
   MaxySellRequest,
   'fromAmount' | 'toChainId' | 'toTokenAddress'
 >
+/** @experimental */
 export interface MaxySellPrice {
   sats: string
   toAmount: string
@@ -31,12 +37,17 @@ export interface MaxySellPrice {
   sandbox: boolean
 }
 
+/** @experimental */
 export interface MaxySellReference {
   transactionId: string
   intentHash: Hex
 }
 
-/** JSON encoding of the fixed-price v6 Intent; wide integers never pass through JS numbers. */
+/**
+ * JSON encoding of the fixed-price v6 Intent; wide integers never pass through JS numbers.
+ *
+ * @experimental Maxy sell is disabled in the backend until rollout; this API may change.
+ */
 export interface MaxySellQuote extends MaxySellReference {
   fromAddress: string
   expiresAt: number
@@ -72,6 +83,7 @@ export interface MaxySellQuote extends MaxySellReference {
   }
 }
 
+/** @experimental */
 export interface MaxySellOrder extends MaxySellReference {
   expiresAt: number
   status: 'PREPARED' | 'PLACING' | 'PLACED' | 'FAILED' | 'EXPIRED'
@@ -95,6 +107,35 @@ export interface MaxySellOrder extends MaxySellReference {
       }
 }
 
+/**
+ * A failed Maxy sell API call. Carries only the HTTP status and the backend
+ * error code so callers can branch (e.g. quote expired vs. already submitted);
+ * never the request/response body, headers or URL.
+ *
+ * @experimental Maxy sell is disabled in the backend until rollout; this API may change.
+ */
+export class MaxySellRequestError extends BaseError {
+  /** HTTP status, absent if no response was received. */
+  readonly status?: number
+  /** Numeric `code` from the backend error body, if present. */
+  readonly backendCode?: number
+
+  constructor(
+    code: number,
+    message: string,
+    status?: number,
+    backendCode?: number
+  ) {
+    super(
+      status === undefined ? ErrorName.ServerError : ErrorName.HTTPError,
+      code,
+      message
+    )
+    this.status = status
+    this.backendCode = backendCode
+  }
+}
+
 // HTTPError carries authenticated headers, request bodies and partner responses.
 // Retain the error code and status, but never pass that object to app telemetry.
 async function sellRequest<T>(
@@ -109,20 +150,29 @@ async function sellRequest<T>(
       { ...options, redirect: 'error' }
     )
   } catch (error) {
-    const status =
-      error instanceof SDKError && error.cause instanceof HTTPError
-        ? ` (HTTP ${error.cause.status})`
-        : ''
+    const cause = error instanceof SDKError ? error.cause : error
+    // Preserve caller cancellation as-is; an AbortError carries no request data.
+    if (cause instanceof Error && cause.name === 'AbortError') {
+      throw cause
+    }
+    const http = cause instanceof HTTPError ? cause : undefined
+    const status = http?.status
+    const rawCode = http?.responseBody?.code
+    const backendCode = Number.isSafeInteger(rawCode) ? rawCode : undefined
+    const suffix = status === undefined ? '' : ` (HTTP ${status})`
     const message =
       path === 'submit'
-        ? `Maxy order submission did not return a confirmation${status}. Read the same transactionId before retrying.`
-        : `Maxy sell request failed${status}.`
+        ? `Maxy order submission did not return a confirmation${suffix}. Read the same transactionId before retrying.`
+        : `Maxy sell request failed${suffix}.`
+    // A 409 is an order-state conflict here, not route slippage.
+    const code =
+      status === 409
+        ? LiFiErrorCode.ValidationError
+        : error instanceof SDKError
+          ? error.code
+          : LiFiErrorCode.InternalError
     throw new SDKError(
-      new BaseError(
-        ErrorName.ServerError,
-        error instanceof SDKError ? error.code : LiFiErrorCode.InternalError,
-        message
-      )
+      new MaxySellRequestError(code, message, status, backendCode)
     )
   }
 }
@@ -140,7 +190,11 @@ function reference({
   return { transactionId, intentHash }
 }
 
-/** Display-only BTC sell price. Never sends wallet addresses or prepares an order. */
+/**
+ * Display-only BTC sell price. Never sends wallet addresses or prepares an order.
+ *
+ * @experimental Maxy sell is disabled in the backend until rollout; this API may change.
+ */
 export function getMaxySellPrice(
   client: SDKClient,
   { fromAmount, toChainId, toTokenAddress }: MaxySellPriceRequest,
@@ -155,7 +209,11 @@ export function getMaxySellPrice(
   })
 }
 
-/** Get a fresh, address-bound intent for the receiving EVM wallet. Does not place an order. */
+/**
+ * Get a fresh, address-bound intent for the receiving EVM wallet. Does not place an order.
+ *
+ * @experimental Maxy sell is disabled in the backend until rollout; this API may change.
+ */
 export function prepareMaxySell(
   client: SDKClient,
   {
@@ -204,7 +262,11 @@ function checkReference(
   return view
 }
 
-/** Submit exactly one receiving-wallet signature. If the response is lost, read the same order. */
+/**
+ * Submit exactly one receiving-wallet signature. If the response is lost, read the same order.
+ *
+ * @experimental Maxy sell is disabled in the backend until rollout; this API may change.
+ */
 export async function submitMaxySell(
   client: SDKClient,
   ref: MaxySellReference,
@@ -222,7 +284,11 @@ export async function submitMaxySell(
   return checkReference(view, expected)
 }
 
-/** Read-only recovery or deposit polling; never re-quotes or resubmits. */
+/**
+ * Read-only recovery or deposit polling; never re-quotes or resubmits.
+ *
+ * @experimental Maxy sell is disabled in the backend until rollout; this API may change.
+ */
 export async function getMaxySellOrder(
   client: SDKClient,
   ref: MaxySellReference,

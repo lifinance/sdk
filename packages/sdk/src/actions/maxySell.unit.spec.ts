@@ -1,10 +1,13 @@
 import { http, HttpResponse } from 'msw'
 import { expect, it } from 'vitest'
 import { createClient } from '../client/createClient.js'
+import { LiFiErrorCode } from '../errors/constants.js'
+import { SDKError } from '../errors/SDKError.js'
 import { client, setupTestServer } from './actions.unit.handlers.js'
 import {
   getMaxySellOrder,
   getMaxySellPrice,
+  MaxySellRequestError,
   prepareMaxySell,
   submitMaxySell,
 } from './maxySell.js'
@@ -136,4 +139,43 @@ it('refuses another order’s deposit even if the status reference matches', asy
     )
   )
   await expect(getMaxySellOrder(client, ref)).rejects.toThrow('does not belong')
+})
+
+it('keeps HTTP status and backend code, maps 409 away from slippage, drops the body', async () => {
+  const privateData = 'private-order-data'
+  server.use(
+    http.post(`${base}/submit`, () =>
+      HttpResponse.json({ code: 1011, message: privateData }, { status: 409 })
+    )
+  )
+  const error: SDKError = await submitMaxySell(client, ref, signature).then(
+    () => expect.unreachable(),
+    (e: SDKError) => e
+  )
+  expect(error).toBeInstanceOf(SDKError)
+  expect(error.cause).toBeInstanceOf(MaxySellRequestError)
+  const cause = error.cause as MaxySellRequestError
+  expect(cause.status).toBe(409)
+  expect(cause.backendCode).toBe(1011)
+  expect(error.code).not.toBe(LiFiErrorCode.SlippageError)
+  expect(cause.name).not.toBe('SlippageError')
+  expect(`${String(error)} ${JSON.stringify(error)}`).not.toContain(privateData)
+})
+
+it('rethrows caller aborts as AbortError instead of a server error', async () => {
+  server.use(
+    http.get(`${base}/${ref.transactionId}`, async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1_000))
+      return HttpResponse.json({})
+    })
+  )
+  const controller = new AbortController()
+  const pending = getMaxySellOrder(client, ref, { signal: controller.signal })
+  controller.abort()
+  const error: Error = await pending.then(
+    () => expect.unreachable(),
+    (e: Error) => e
+  )
+  expect(error.name).toBe('AbortError')
+  expect(error).not.toBeInstanceOf(SDKError)
 })

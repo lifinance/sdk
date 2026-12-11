@@ -63,24 +63,37 @@ pnpm add @lifi/sdk-provider-solana @wallet-standard/base
 pnpm add @lifi/sdk-provider-bitcoin @bigmi/core
 ```
 
+> **Experimental.** The Maxy sell exports are marked `@experimental` and stay disabled in the LI.FI backend until rollout. Rollout still requires confirming each `MAXY_SETTLERS` address (including chain 4663 and addresses shared across chains) and `finalized` block-tag support on each destination chain.
+
 For a direct Maxy BTC-to-EVM sale, use a backend environment that admits Maxy. `requested` must contain the user's agreed `fromAddress`, `toChainId`, `toAddress`, `toTokenAddress`, `fromAmount` (satoshis) and `minToAmount` (destination base units). Both amounts are integer strings. The receiving EVM wallet signs first; the Bitcoin wallet does not sign an order.
 
-Use `getMaxySellPrice` for a display-only price without sending either wallet address. Run authenticated LI.FI API calls on the integrator's backend; do not embed a partner API key in a browser wallet.
+Run authenticated LI.FI API calls (`getMaxySellPrice`, `prepareMaxySell`, `submitMaxySell`, `getMaxySellOrder`) on the integrator's backend; do not embed an API key in a browser. Wallet steps (`authorizePreparedMaxySell`, `signMaxySellPayment`) run in the browser with the user's wallets.
+
+On the integrator's backend:
 
 ```ts
 import { getMaxySellOrder, prepareMaxySell, submitMaxySell } from '@lifi/sdk'
-import { authorizePreparedMaxySell } from '@lifi/sdk-provider-ethereum'
 
-const quote = await prepareMaxySell(client, requested)
-const authorization = await authorizePreparedMaxySell({ quote, requested, publicClient, walletClient })
-// Retain the transactionId and intentHash for recovery before submitting.
-await submitMaxySell(client, quote, authorization.signature)
+const quote = await prepareMaxySell(client, requested) // send to the browser
+// Store transactionId and intentHash for recovery, then, with the browser's signature:
+await submitMaxySell(client, quote, signature)
 const order = await getMaxySellOrder(client, quote)
 ```
 
-If submission times out, read the **same** order; do not make a replacement quote. If the quote expires before signing, obtain a fresh quote and approval. The Maxy server key stays on the backend. A `PLACED` order is not a payout lock: poll for `deposit.ready` and verify the lock before paying.
+In the browser:
 
-Once the solver has locked the payout, pass the returned authorization to `signMaxySellPayment` (Bitcoin provider) with the deposit address, a mainnet P2WPKH wallet, wallet-selected funding transactions and an approved miner-fee cap. It verifies the deposit script and on-chain payout before and after the Bitcoin wallet prompt. It returns a signed PSBT, **not** a broadcast or a completed swap. Do not broadcast a stored PSBT without checking the lock and Bitcoin payment window again. These helpers are not a route returned by `executeRoute`.
+```ts
+import { authorizePreparedMaxySell } from '@lifi/sdk-provider-ethereum'
+import { signMaxySellPayment } from '@lifi/sdk-provider-bitcoin'
+
+const authorization = await authorizePreparedMaxySell({ quote, requested, publicClient, walletClient })
+// Send authorization.signature to the backend. Once the backend reports deposit.ready:
+const signedPsbt = await signMaxySellPayment({ authorization, depositAddress, funding, feeSats, maxFeeSats, wallet, bitcoin })
+```
+
+Failed API calls throw an `SDKError` whose `cause` is a `MaxySellRequestError` with the HTTP `status` and backend `backendCode` (no body or headers). A caller abort rethrows the `AbortError`. If submission times out, read the **same** order; do not make a replacement quote. If the quote expires before signing, obtain a fresh quote and approval. A `PLACED` order is not a payout lock: poll for `deposit.ready` and verify the lock before paying.
+
+`signMaxySellPayment` verifies the deposit script and on-chain payout before and after the Bitcoin wallet prompt. It returns a signed PSBT, **not** a broadcast or a completed swap. Make **one payment per intent**: the SDK cannot see payments signed in another tab or device, so keep the first signed transaction per `intentHash` and, on retry, rebroadcast or RBF-bump that transaction instead of signing a new one. Do not broadcast a stored PSBT without checking the lock and Bitcoin payment window again. These helpers are not a route returned by `executeRoute`.
 
 **Sui**
 ```bash

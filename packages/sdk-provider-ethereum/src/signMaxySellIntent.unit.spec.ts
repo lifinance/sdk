@@ -21,6 +21,7 @@ import {
   MAXY_SETTLERS,
   type MaxySellTerms,
   MIN_BITCOIN_WINDOW_SAFETY_MARGIN_BLOCKS,
+  MIN_PRE_PAYMENT_SLACK_BLOCKS,
 } from './maxySellTerms.js'
 import {
   type MaxySellIntent,
@@ -888,12 +889,14 @@ describe('signMaxySellIntent', () => {
     ).rejects.toThrow(/valid signature/i)
   })
 
-  it('enforces settlementTimeoutBlocks >= requiredConfirmations + MIN_BITCOIN_WINDOW_SAFETY_MARGIN_BLOCKS', async () => {
+  it('enforces settlementTimeoutBlocks >= requiredConfirmations + payment margin + pre-payment slack', async () => {
     const terms = makeTerms()
     const publicClient = createMockPublicClient()
     const { walletClient, signSpy } = createLocalWalletClient()
 
-    // Exactly 1 block short of requiredConfirmations + safety margin -> reject without signing
+    // Exactly 1 block short of the signing minimum -> reject without signing.
+    // Signing needs MIN_PRE_PAYMENT_SLACK_BLOCKS more than paying, so Bitcoin
+    // blocks mined before the payment do not close the window.
     await expect(
       signMaxySellIntent({
         walletClient,
@@ -902,16 +905,22 @@ describe('signMaxySellIntent', () => {
         intent: makeIntent({
           requiredConfirmations: 2,
           settlementTimeoutBlocks:
-            2 + MIN_BITCOIN_WINDOW_SAFETY_MARGIN_BLOCKS - 1,
+            2 +
+            MIN_BITCOIN_WINDOW_SAFETY_MARGIN_BLOCKS +
+            MIN_PRE_PAYMENT_SLACK_BLOCKS -
+            1,
         }),
       })
     ).rejects.toThrow(/settlementTimeoutBlocks/i)
     expect(signSpy).not.toHaveBeenCalled()
 
-    // Exactly at requiredConfirmations + safety margin -> accepted
+    // Exactly at the signing minimum -> accepted
     const validIntent = makeIntent({
       requiredConfirmations: 2,
-      settlementTimeoutBlocks: 2 + MIN_BITCOIN_WINDOW_SAFETY_MARGIN_BLOCKS,
+      settlementTimeoutBlocks:
+        2 +
+        MIN_BITCOIN_WINDOW_SAFETY_MARGIN_BLOCKS +
+        MIN_PRE_PAYMENT_SLACK_BLOCKS,
     })
     const result = await signMaxySellIntent({
       walletClient,
@@ -1004,7 +1013,7 @@ describe('signMaxySellIntent', () => {
       ).rejects.toThrow(/must be 65 bytes/i)
     }
 
-    // Non-canonical v (0/1) rejected even though viem recoverAddress accepts it
+    // Bare recovery id v (0/1) is normalized to 27/28 before it is returned
     {
       const validSig = await privateKeyToAccount(
         TEST_PRIVATE_KEY
@@ -1023,8 +1032,25 @@ describe('signMaxySellIntent', () => {
       const sigV01 =
         `${validSig.slice(0, 130)}${(vByte - 27).toString(16).padStart(2, '0')}` as Hex
       const { walletClient } = createJsonRpcWalletClient({ signature: sigV01 })
+      const normalized = await signMaxySellIntent({
+        walletClient,
+        publicClient,
+        terms,
+        intent,
+      })
+      expect(normalized.signature).toBe(validSig)
+
+      // Any other v is still rejected
+      const { walletClient: badVWallet } = createJsonRpcWalletClient({
+        signature: `${validSig.slice(0, 130)}1d` as Hex,
+      })
       await expect(
-        signMaxySellIntent({ walletClient, publicClient, terms, intent })
+        signMaxySellIntent({
+          walletClient: badVWallet,
+          publicClient,
+          terms,
+          intent,
+        })
       ).rejects.toThrow(/canonical EIP-2/i)
 
       // High-s malleable signature rejected (OpenZeppelin ECDSA.tryRecover rejects it on-chain)
