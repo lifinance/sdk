@@ -1,5 +1,19 @@
 # @lifi/sdk-provider-ethereum
 
+## 4.4.0
+
+### Minor Changes
+
+- [#560](https://github.com/lifinance/sdk/pull/560) [`0466aa7`](https://github.com/lifinance/sdk/commit/0466aa7cfb06bfa7b49db7e475f4301f780799a9) Thanks [@Kayanski](https://github.com/Kayanski)! - Honor an optional `estimate.approvalAmount` from the API: outside the Permit2 flow, it sets both the allowance a step requires on `approvalAddress` and the amount approved. Steps without it keep using `fromAmount`.
+  
+  `@lifi/sdk` now depends on `@lifi/types` ^20.5.0, which adds `Estimate.approvalAmount`. Note for apps that use the re-exported types: since `@lifi/types` 20.0.0, `SmartDepositsStatus` may carry neither a `deposit` nor a `refund` block.
+
+### Patch Changes
+
+- [#579](https://github.com/lifinance/sdk/pull/579) [`a64609c`](https://github.com/lifinance/sdk/commit/a64609c0c24ac488b5120b60458f9a8b208811fc) Thanks [@philippzentner](https://github.com/philippzentner)! - Support versionless EIP-712 domains (`EIP712Domain(string name,uint256 chainId,address verifyingContract)`) in native permit domain separator validation, and build native permit domains from the EIP-5267 fields bitmap. A domain from `eip712Domain()` without a name, a verifying contract, or a chainId or salt is rejected and the `DOMAIN_SEPARATOR` check is used instead.
+- Updated dependencies [[`375a34e`](https://github.com/lifinance/sdk/commit/375a34e5ec5f3dcd5c945163abe7aa8ffe92bb8e), [`0466aa7`](https://github.com/lifinance/sdk/commit/0466aa7cfb06bfa7b49db7e475f4301f780799a9), [`4612bf0`](https://github.com/lifinance/sdk/commit/4612bf0fb2f1ffbced490f5d7b66cc3f9ade05a0), [`4b635af`](https://github.com/lifinance/sdk/commit/4b635afd726d4cab53cf1119f01787b597a1c0b0)]:
+  - @lifi/sdk@4.15.0
+
 ## 4.3.2
 
 ### Patch Changes

@@ -1,5 +1,21 @@
 # @lifi/sdk
 
+## 4.15.0
+
+### Minor Changes
+
+- [#560](https://github.com/lifinance/sdk/pull/560) [`0466aa7`](https://github.com/lifinance/sdk/commit/0466aa7cfb06bfa7b49db7e475f4301f780799a9) Thanks [@Kayanski](https://github.com/Kayanski)! - Honor an optional `estimate.approvalAmount` from the API: outside the Permit2 flow, it sets both the allowance a step requires on `approvalAddress` and the amount approved. Steps without it keep using `fromAmount`.
+  
+  `@lifi/sdk` now depends on `@lifi/types` ^20.5.0, which adds `Estimate.approvalAmount`. Note for apps that use the re-exported types: since `@lifi/types` 20.0.0, `SmartDepositsStatus` may carry neither a `deposit` nor a `refund` block.
+
+### Patch Changes
+
+- [#574](https://github.com/lifinance/sdk/pull/574) [`375a34e`](https://github.com/lifinance/sdk/commit/375a34e5ec5f3dcd5c945163abe7aa8ffe92bb8e) Thanks [@philippzentner](https://github.com/philippzentner)! - Avoid mutating caller `options` in `request()` and caller `params` in `getChains`, `getTokens`, `getTools`, `getQuote`, `getRoutes`, and `getContractCallsQuote`, and normalize `Headers` instances and tuple arrays when merging request headers. Because headers now go through `new Headers()`, `requestInterceptor` receives them as a plain object with lower-cased names.
+
+- [#578](https://github.com/lifinance/sdk/pull/578) [`4612bf0`](https://github.com/lifinance/sdk/commit/4612bf0fb2f1ffbced490f5d7b66cc3f9ade05a0) Thanks [@philippzentner](https://github.com/philippzentner)! - Use SemVer comparison instead of lexicographic string comparison in `checkPackageUpdates`, check `response.ok`, and add a 5s request timeout.
+
+- [#573](https://github.com/lifinance/sdk/pull/573) [`4b635af`](https://github.com/lifinance/sdk/commit/4b635afd726d4cab53cf1119f01787b597a1c0b0) Thanks [@philippzentner](https://github.com/philippzentner)! - Guard `window.localStorage` access in `createDefaultStorage` and `LocalStorageAdapter` against `SecurityError` and `QuotaExceededError`, falling back to `InMemoryStorage`. `LocalStorageAdapter.set` no longer throws on `QuotaExceededError`: the write falls back to memory and a one-time warning is logged.
+
 ## 4.14.0
 
 ### Minor Changes
