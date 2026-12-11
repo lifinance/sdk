@@ -27,14 +27,11 @@ const targetsPermit2 = (context: EthereumStepExecutorContext): boolean => {
 }
 
 /** `estimate.approvalAmount`, never less than `fromAmount`. */
-// Drop the cast once @lifi/types ships `Estimate.approvalAmount`.
 const getEstimateApprovalAmount = (
   context: EthereumStepExecutorContext
 ): bigint => {
   const fromAmount = BigInt(context.step.action.fromAmount)
-  const { approvalAmount } = context.step.estimate as {
-    approvalAmount?: string
-  }
+  const { approvalAmount } = context.step.estimate
   return approvalAmount ? maxOf(BigInt(approvalAmount), fromAmount) : fromAmount
 }
 

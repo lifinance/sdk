@@ -184,7 +184,7 @@ settings:
 overrides:
   axios: ^1.21.1
   ws@<=8.23.1: 8.23.1
-  '@lifi/data-types>@lifi/types': ^19.1.0
+  '@lifi/data-types>@lifi/types': ^20.5.0
   validator@<13.15.26: '>=13.15.26'
   google-protobuf@<4.0.3: ^4.0.3
   mute-stream: 4.0.0
@@ -248,8 +248,8 @@ importers:
   packages/sdk:
     dependencies:
       '@lifi/types':
-        specifier: ^19.1.0
-        version: 19.1.0
+        specifier: ^20.5.0
+        version: 20.5.0
     devDependencies:
       '@lifi/data-types':
         specifier: ^8.0.0
@@ -973,8 +973,8 @@ packages:
   '@lifi/data-types@8.0.0':
     resolution: {integrity: sha512-Pkf1gEGsRCoWLglQqK05UQIxy3cijdAZAToDn3epftkTK3XxCZ6ee2mdCgu0ZGg1ZL6DLDOzKiodn5x4OclMaA==}
 
-  '@lifi/types@19.1.0':
-    resolution: {integrity: sha512-umGZRKYkMlwKcAjfK1AywXinrMJuqW5IhUdWwg5Pff4Cdi4ZB53/HT3RTlpkaZ9BwGnBQKP7islQTC5yKX4JwA==}
+  '@lifi/types@20.5.0':
+    resolution: {integrity: sha512-8KkzqZlLtH64F2ojljrfEQisyU7XdtBK2MbUsDUVdNIE1SCuN1EPDJxL2sPhadVroCTQq8KcnkBQikpDUp5K/A==}
 
   '@manypkg/find-root@3.1.0':
     resolution: {integrity: sha512-BcSqCyKhBVZ5YkSzOiheMCV41kqAFptW6xGqYSTjkVTl9XQpr+pqHhwgGCOHQtjDCv7Is6EFyA14Sm5GVbVABA==}
@@ -2294,6 +2294,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:
@@ -3745,9 +3746,9 @@ snapshots:
 
   '@lifi/data-types@8.0.0':
     dependencies:
-      '@lifi/types': 19.1.0
+      '@lifi/types': 20.5.0
 
-  '@lifi/types@19.1.0': {}
+  '@lifi/types@20.5.0': {}
 
   '@manypkg/find-root@3.1.0':
     dependencies:
