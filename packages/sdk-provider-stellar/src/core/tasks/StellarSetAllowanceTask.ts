@@ -50,11 +50,11 @@ export class StellarSetAllowanceTask extends BaseStepExecutionTask {
 
     const envelopeXdr = await buildApproveTransaction(
       client,
+      step.action.fromChainId,
       tokenAddress,
       wallet.address,
       spender,
-      amount,
-      networkPassphrase
+      amount
     )
 
     const { signedTxXdr } = await wallet.signTransaction(envelopeXdr, {
@@ -74,7 +74,7 @@ export class StellarSetAllowanceTask extends BaseStepExecutionTask {
       txLink: getStellarTxLink(fromChain, transactionHash),
     })
 
-    await submitStellarTransaction(client, signedTxXdr, networkPassphrase)
+    await submitStellarTransaction(client, step.action.fromChainId, signedTxXdr)
 
     // Wait for on-chain confirmation, not just acceptance. The route envelope is
     // built by the backend from a live `getAccount(sender)` read, so it must be
@@ -82,7 +82,12 @@ export class StellarSetAllowanceTask extends BaseStepExecutionTask {
     // number in a closed ledger — otherwise the backend hands back an envelope
     // carrying the pre-approval sequence and the route submission fails with
     // `tx_bad_seq`.
-    await waitForStellarTransaction(client, transactionHash, pollingIntervalMs)
+    await waitForStellarTransaction(
+      client,
+      step.action.fromChainId,
+      transactionHash,
+      pollingIntervalMs
+    )
 
     statusManager.updateAction(step, action.type, 'DONE')
 

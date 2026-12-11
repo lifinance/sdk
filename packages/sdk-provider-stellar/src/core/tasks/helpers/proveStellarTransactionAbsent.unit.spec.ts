@@ -1,3 +1,4 @@
+import { ChainId } from '@lifi/sdk'
 import { rpc } from '@stellar/stellar-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -47,7 +48,7 @@ const nodes = (
 }
 
 const prove = (): Promise<boolean> =>
-  proveStellarTransactionAbsent({} as never, HASH, WINDOW)
+  proveStellarTransactionAbsent({} as never, ChainId.XLM, HASH, WINDOW)
 
 describe('proveStellarTransactionAbsent', () => {
   beforeEach(() => {

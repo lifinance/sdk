@@ -65,13 +65,17 @@ export class StellarWaitForTransactionTask extends BaseStepExecutionTask {
       action.txHex &&
       !isOtherTransaction(action.txHex, networkPassphrase, hash)
     ) {
-      const probe = await probeStellarTransaction(client, hash)
+      const probe = await probeStellarTransaction(
+        client,
+        step.action.fromChainId,
+        hash
+      )
       if (probe !== 'landed') {
         try {
           await submitStellarTransaction(
             client,
-            action.txHex,
-            networkPassphrase
+            step.action.fromChainId,
+            action.txHex
           )
         } catch (error) {
           // Keep it only when the probe was definite. After a failed probe this
@@ -82,7 +86,12 @@ export class StellarWaitForTransactionTask extends BaseStepExecutionTask {
     }
 
     try {
-      await waitForStellarTransaction(client, hash, pollingIntervalMs)
+      await waitForStellarTransaction(
+        client,
+        step.action.fromChainId,
+        hash,
+        pollingIntervalMs
+      )
     } catch (error) {
       // The envelope never reached the network, and the poll can only report
       // that as a timeout. The submission error says why. It becomes final only
@@ -100,7 +109,6 @@ export class StellarWaitForTransactionTask extends BaseStepExecutionTask {
             step,
             transactionHash: hash,
             signedTxXdr: action.txHex,
-            networkPassphrase,
           },
           resubmitError
         )

@@ -87,14 +87,18 @@ export class StellarSignAndExecuteTask extends BaseStepExecutionTask {
     })
 
     try {
-      await submitStellarTransaction(client, signedTxXdr, networkPassphrase)
+      await submitStellarTransaction(
+        client,
+        step.action.fromChainId,
+        signedTxXdr
+      )
     } catch (error) {
       // A rejection is final only with a chain proof that the envelope was never
       // applied and can no longer be, and when the LI.FI status API does not
       // know the hash. On the first run the envelope has usually not expired
       // yet, so the outcome stays unknown and a resume checks it again.
       throw await classifySubmitFailure(
-        { client, step, transactionHash, signedTxXdr, networkPassphrase },
+        { client, step, transactionHash, signedTxXdr },
         error
       )
     }

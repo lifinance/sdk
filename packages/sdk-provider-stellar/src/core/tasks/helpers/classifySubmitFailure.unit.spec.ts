@@ -1,4 +1,5 @@
 import {
+  ChainId,
   CLOCK_SKEW_MARGIN_MS,
   isFinalTransactionError,
   LiFiErrorCode,
@@ -11,7 +12,6 @@ import {
   coveringNotFound,
   MAX_TIME,
   MIN_TIME,
-  NETWORK,
   rejection,
 } from './classifySubmitFailure.unit.mock.js'
 
@@ -48,6 +48,7 @@ const classify = (
       client,
       step: {
         id: 'step-1',
+        action: { fromChainId: ChainId.XLMT },
         execution: {
           status: 'FAILED',
           startedAt: 0,
@@ -59,7 +60,6 @@ const classify = (
       signedTxXdr:
         options.signedTxXdr ??
         envelope({ minTime: MIN_TIME, maxTime: MAX_TIME }),
-      networkPassphrase: NETWORK,
     },
     error
   )

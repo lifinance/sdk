@@ -33,10 +33,10 @@ export const assertApprovalStillCovers = async (
 
   const allowance = await readAllowance(
     context.client,
+    context.step.action.fromChainId,
     refreshed.tokenAddress,
     context.wallet.address,
-    refreshed.spender,
-    context.networkPassphrase
+    refreshed.spender
   )
 
   if (allowance < refreshed.amount) {

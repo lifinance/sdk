@@ -42,12 +42,13 @@ export interface StellarLandingWindow {
  */
 export const proveStellarTransactionAbsent = async (
   client: SDKClient,
+  chainId: number,
   transactionHash: string,
   window: StellarLandingWindow
 ): Promise<boolean> => {
   let servers: Server[]
   try {
-    servers = await getStellarRpcs(client)
+    servers = await getStellarRpcs(client, chainId)
   } catch {
     return false
   }

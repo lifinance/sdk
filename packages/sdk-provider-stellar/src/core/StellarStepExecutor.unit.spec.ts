@@ -1,11 +1,12 @@
 import {
+  ChainId,
   CheckBalanceTask,
   LiFiErrorCode,
   type TaskPipeline,
   TransactionError,
   WaitForTransactionStatusTask,
 } from '@lifi/sdk'
-import { Keypair } from '@stellar/stellar-sdk'
+import { Keypair, Networks } from '@stellar/stellar-sdk'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { StellarStepExecutor } from './StellarStepExecutor.js'
 import { StellarCheckAllowanceTask } from './tasks/StellarCheckAllowanceTask.js'
@@ -16,14 +17,13 @@ import { StellarWaitForTransactionTask } from './tasks/StellarWaitForTransaction
 
 const keypair = Keypair.random()
 
-const makeExecutor = () =>
+const makeExecutor = (networkPassphrase: string = Networks.TESTNET) =>
   new StellarStepExecutor({
     wallet: {
       address: keypair.publicKey(),
-      networkPassphrase: 'Test SDF Network ; September 2015',
+      networkPassphrase,
       signTransaction: async () => ({ signedTxXdr: '' }),
     },
-    networkPassphrase: 'Test SDF Network ; September 2015',
     routeId: 'route-1',
   })
 
@@ -151,40 +151,41 @@ describe('StellarStepExecutor', () => {
       )
     })
 
-    // Balances are simulated against the configured network while the envelope
-    // is signed against the wallet's. A mismatch used to surface only as
-    // txBAD_AUTH, after the user had signed.
-    it('throws when the wallet is connected to a different network', () => {
-      const executor = new StellarStepExecutor({
-        wallet: {
-          address: keypair.publicKey(),
-          networkPassphrase: 'Test SDF Network ; September 2015',
-          signTransaction: async () => ({ signedTxXdr: '' }),
-        },
-        networkPassphrase: 'Public Global Stellar Network ; September 2015',
-        routeId: 'route-1',
-      })
+    // The envelope is signed against the network of the route's chain. A wallet
+    // on another network would only surface as txBAD_AUTH, after the user had
+    // signed.
+    it.each([
+      [Networks.TESTNET, ChainId.XLM],
+      [Networks.PUBLIC, ChainId.XLMT],
+    ])(
+      'throws when a wallet on %s signs a route on chain %i',
+      (networkPassphrase, fromChainId) => {
+        const thrown = thrownBy(() =>
+          makeExecutor(networkPassphrase).checkWallet({
+            action: { fromAddress: keypair.publicKey(), fromChainId },
+          } as never)
+        )
 
-      const thrown = thrownBy(() =>
-        executor.checkWallet({
-          action: { fromAddress: keypair.publicKey() },
-        } as never)
-      )
+        expect(thrown).toBeInstanceOf(TransactionError)
+        expect((thrown as TransactionError).code).toBe(
+          LiFiErrorCode.ChainSwitchError
+        )
+      }
+    )
 
-      expect(thrown).toBeInstanceOf(TransactionError)
-      expect((thrown as TransactionError).code).toBe(
-        LiFiErrorCode.ChainSwitchError
-      )
-    })
-
-    it('passes for the quoting wallet', () => {
-      const executor = makeExecutor()
-      expect(() =>
-        executor.checkWallet({
-          action: { fromAddress: keypair.publicKey() },
-        } as never)
-      ).not.toThrow()
-    })
+    it.each([
+      [Networks.PUBLIC, ChainId.XLM],
+      [Networks.TESTNET, ChainId.XLMT],
+    ])(
+      'passes for the quoting wallet on %s and a route on chain %i',
+      (networkPassphrase, fromChainId) => {
+        expect(() =>
+          makeExecutor(networkPassphrase).checkWallet({
+            action: { fromAddress: keypair.publicKey(), fromChainId },
+          } as never)
+        ).not.toThrow()
+      }
+    )
   })
 })
 

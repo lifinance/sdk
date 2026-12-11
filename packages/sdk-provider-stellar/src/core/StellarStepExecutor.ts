@@ -11,6 +11,7 @@ import {
   TransactionError,
   WaitForTransactionStatusTask,
 } from '@lifi/sdk'
+import { getStellarNetworkPassphrase } from '../client/stellarNetwork.js'
 import { parseStellarErrors } from '../errors/parseStellarErrors.js'
 import type {
   StellarStepExecutorContext,
@@ -25,12 +26,10 @@ import { StellarWaitForTransactionTask } from './tasks/StellarWaitForTransaction
 
 export class StellarStepExecutor extends BaseStepExecutor {
   private wallet: StellarWallet
-  private networkPassphrase: string
 
   constructor(options: StellarStepExecutorOptions) {
     super(options)
     this.wallet = options.wallet
-    this.networkPassphrase = options.networkPassphrase
   }
 
   checkWallet = (step: LiFiStepExtended): void => {
@@ -42,14 +41,17 @@ export class StellarStepExecutor extends BaseStepExecutor {
       )
     }
 
-    // The provider resolves this from options first and the wallet second, so a
-    // disagreement means the integrator configured one network while the user
-    // connected to another. Signing would produce a txBAD_AUTH the user pays
-    // for in a wasted signature.
-    if (this.networkPassphrase !== this.wallet.networkPassphrase) {
+    // Stellar wallets cannot be switched programmatically, so where an EVM
+    // wallet would be asked to switch chains, a wallet on another network is
+    // refused. Signing would produce a txBAD_AUTH the user pays for in a wasted
+    // signature.
+    if (
+      this.wallet.networkPassphrase !==
+      getStellarNetworkPassphrase(step.action.fromChainId)
+    ) {
       throw new TransactionError(
         LiFiErrorCode.ChainSwitchError,
-        'The connected Stellar wallet is on a different network than the route.'
+        'The connected Stellar wallet is on a different network than the route. Switch the network in your wallet.'
       )
     }
   }
@@ -67,7 +69,9 @@ export class StellarStepExecutor extends BaseStepExecutor {
       ...baseContext,
       pollingIntervalMs: 3_000,
       wallet: this.wallet,
-      networkPassphrase: this.networkPassphrase,
+      networkPassphrase: getStellarNetworkPassphrase(
+        baseContext.step.action.fromChainId
+      ),
       checkWallet: this.checkWallet,
     }
   }

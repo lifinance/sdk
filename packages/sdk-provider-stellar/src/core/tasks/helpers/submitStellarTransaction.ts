@@ -2,6 +2,7 @@ import { LiFiErrorCode, type SDKClient, TransactionError } from '@lifi/sdk'
 import { type Transaction, TransactionBuilder } from '@stellar/stellar-sdk'
 import type { Api } from '@stellar/stellar-sdk/rpc'
 import { callStellarRpcsWithRetry } from '../../../client/getStellarRpc.js'
+import { getStellarNetworkPassphrase } from '../../../client/stellarNetwork.js'
 
 /**
  * `TRY_AGAIN_LATER` says the envelope is valid but was not queued, so the fix
@@ -30,17 +31,17 @@ const TRY_AGAIN_DELAY_MS = 2_000
  */
 export const submitStellarTransaction = async (
   client: SDKClient,
-  signedTxXdr: string,
-  networkPassphrase: string
+  chainId: number,
+  signedTxXdr: string
 ): Promise<string> => {
   const transaction = TransactionBuilder.fromXdr(
     signedTxXdr,
-    networkPassphrase
+    getStellarNetworkPassphrase(chainId)
   ) as Transaction
 
   for (let attempt = 0; attempt < TRY_AGAIN_ATTEMPTS; attempt++) {
     const response: Api.SendTransactionResponse =
-      await callStellarRpcsWithRetry(client, (server) =>
+      await callStellarRpcsWithRetry(client, chainId, (server) =>
         server.sendTransaction(transaction)
       )
 

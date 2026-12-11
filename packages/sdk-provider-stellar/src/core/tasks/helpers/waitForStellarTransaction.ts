@@ -31,6 +31,7 @@ const CONFIRM_TIMEOUT_MS = 330_000
  */
 export const waitForStellarTransaction = async (
   client: SDKClient,
+  chainId: number,
   transactionHash: string,
   pollingIntervalMs: number = CONFIRM_POLL_INTERVAL_MS
 ): Promise<Api.GetSuccessfulTransactionResponse> => {
@@ -39,8 +40,10 @@ export const waitForStellarTransaction = async (
 
   while (Date.now() < deadline) {
     try {
-      const response = await callStellarRpcsWithRetry(client, (server) =>
-        server.getTransaction(transactionHash)
+      const response = await callStellarRpcsWithRetry(
+        client,
+        chainId,
+        (server) => server.getTransaction(transactionHash)
       )
 
       if (response.status === Api.GetTransactionStatus.SUCCESS) {

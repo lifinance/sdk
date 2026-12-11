@@ -15,9 +15,8 @@ import { StellarStepExecutor } from './core/StellarStepExecutor.js'
 import type { StellarProviderOptions, StellarSDKProvider } from './types.js'
 
 /**
- * The network every read defaults to when the integrator configures none.
- * Signing prefers the connected wallet's passphrase instead, and
- * `StellarStepExecutor.checkWallet` refuses a route whose networks disagree.
+ * @deprecated The network now follows each route's and token's chain
+ * (`ChainId.XLM` is mainnet, `ChainId.XLMT` is testnet).
  */
 export const DEFAULT_NETWORK_PASSPHRASE: string = Networks.PUBLIC
 
@@ -51,12 +50,7 @@ export function StellarProvider(
       walletAddress: string,
       tokens: Token[]
     ): Promise<TokenAmount[]> =>
-      getStellarBalance(
-        client,
-        walletAddress,
-        tokens,
-        _options.networkPassphrase ?? DEFAULT_NETWORK_PASSPHRASE
-      ),
+      getStellarBalance(client, walletAddress, tokens),
     async getStepExecutor(options: StepExecutorOptions): Promise<StepExecutor> {
       if (!_options.getWallet) {
         throw new ProviderError(
@@ -67,8 +61,6 @@ export function StellarProvider(
       const wallet = await _options.getWallet()
       return new StellarStepExecutor({
         wallet,
-        networkPassphrase:
-          _options.networkPassphrase ?? wallet.networkPassphrase,
         routeId: options.routeId,
         executionOptions: { ...options.executionOptions },
       })

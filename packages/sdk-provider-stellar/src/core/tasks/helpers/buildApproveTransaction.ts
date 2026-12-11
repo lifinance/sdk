@@ -6,6 +6,7 @@ import {
   TransactionBuilder,
 } from '@stellar/stellar-sdk'
 import { callStellarRpcsWithRetry } from '../../../client/getStellarRpc.js'
+import { getStellarNetworkPassphrase } from '../../../client/stellarNetwork.js'
 import { resolveSorobanInclusionFee } from './resolveInclusionFee.js'
 
 /**
@@ -32,13 +33,13 @@ const APPROVAL_TTL_LEDGERS = 17_280
  */
 export const buildApproveTransaction = async (
   client: SDKClient,
+  chainId: number,
   token: string,
   from: string,
   spender: string,
-  amount: bigint,
-  networkPassphrase: string
+  amount: bigint
 ): Promise<string> =>
-  callStellarRpcsWithRetry(client, async (server) => {
+  callStellarRpcsWithRetry(client, chainId, async (server) => {
     const [account, latestLedger, inclusionFee] = await Promise.all([
       server.getAccount(from),
       server.getLatestLedger(),
@@ -47,7 +48,7 @@ export const buildApproveTransaction = async (
 
     const transaction = new TransactionBuilder(account, {
       fee: inclusionFee,
-      networkPassphrase,
+      networkPassphrase: getStellarNetworkPassphrase(chainId),
     })
       .addOperation(
         new Contract(token).call(

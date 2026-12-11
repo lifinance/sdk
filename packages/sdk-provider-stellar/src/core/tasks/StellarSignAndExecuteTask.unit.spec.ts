@@ -1,3 +1,4 @@
+import { ChainId } from '@lifi/sdk'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   buildSignedTransaction,
@@ -60,7 +61,9 @@ const makeContext = (
       networkPassphrase: NETWORK,
       isBridgeExecution: false,
       checkWallet: () => {},
-      step: { action: { fromAddress: keypair.publicKey() } },
+      step: {
+        action: { fromAddress: keypair.publicKey(), fromChainId: ChainId.XLMT },
+      },
       statusManager: {
         findAction: () => action,
         updateAction: (...args: unknown[]) => {
@@ -283,7 +286,7 @@ describe('StellarSignAndExecuteTask pre-sign guard', () => {
     const statusManager = new StatusManager('route-1')
     statusManager.allowUpdates(false)
     const step = {
-      action: { fromAddress: keypair.publicKey() },
+      action: { fromAddress: keypair.publicKey(), fromChainId: ChainId.XLMT },
       execution: {
         status: 'PENDING',
         actions: [{ type: 'SWAP', status: 'STARTED' }],

@@ -6,6 +6,7 @@ const sendTransaction = vi.fn()
 vi.mock('../../../client/getStellarRpc.js', () => ({
   callStellarRpcsWithRetry: async (
     _client: unknown,
+    _chainId: number,
     fn: (server: unknown) => Promise<unknown>
   ) => fn({ sendTransaction }),
 }))
@@ -16,11 +17,14 @@ vi.mock('@stellar/stellar-sdk', () => ({
   TransactionBuilder: { fromXdr: () => ({}) },
 }))
 
+vi.mock('../../../client/stellarNetwork.js', () => ({
+  getStellarNetworkPassphrase: () => 'passphrase',
+}))
+
 const { submitStellarTransaction } =
   await import('./submitStellarTransaction.js')
 
-const submit = () =>
-  submitStellarTransaction({} as never, 'ENVELOPE_XDR', 'passphrase')
+const submit = () => submitStellarTransaction({} as never, 1, 'ENVELOPE_XDR')
 
 describe('submitStellarTransaction', () => {
   beforeEach(() => {

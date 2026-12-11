@@ -42,7 +42,10 @@ export interface StellarSignedAuthEntry {
 export interface StellarWallet {
   /** The connected G-address (source account). */
   address: string
-  /** The network passphrase the wallet is expected to sign against. */
+  /**
+   * The network passphrase the wallet is on. Signing is refused when it is not
+   * the network of the route's chain.
+   */
   networkPassphrase: string
   signTransaction: (
     xdr: string,
@@ -61,13 +64,9 @@ export interface StellarWallet {
 export interface StellarProviderOptions {
   getWallet?: () => Promise<StellarWallet>
   /**
-   * Network passphrase for the Stellar network this provider targets.
-   * Defaults to the public (mainnet) network.
-   *
-   * Balance reads follow this option alone. Signing prefers it and falls back
-   * to the connected wallet's passphrase, and `StellarStepExecutor.checkWallet`
-   * refuses to sign when the two disagree — so a wallet on a different network
-   * fails before the user signs, while balances still read against the option.
+   * @deprecated Ignored. The network follows each route's and token's chain
+   * (`ChainId.XLM` is mainnet, `ChainId.XLMT` is testnet), and signing is
+   * refused when the connected wallet is on another network.
    */
   networkPassphrase?: string
 }
@@ -117,5 +116,4 @@ export interface StellarStepExecutorContext
 
 export interface StellarStepExecutorOptions extends StepExecutorOptions {
   wallet: StellarWallet
-  networkPassphrase: string
 }

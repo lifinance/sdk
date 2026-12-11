@@ -1,3 +1,4 @@
+import { ChainId } from '@lifi/sdk'
 import { rpc } from '@stellar/stellar-sdk'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -6,6 +7,7 @@ const getTransaction = vi.fn()
 vi.mock('../../../client/getStellarRpc.js', () => ({
   callStellarRpcsWithRetry: async (
     _client: unknown,
+    _chainId: number,
     fn: (server: unknown) => Promise<unknown>
   ) => fn({ getTransaction }),
 }))
@@ -22,9 +24,9 @@ describe('probeStellarTransaction', () => {
       status: rpc.Api.GetTransactionStatus.SUCCESS,
     })
 
-    await expect(probeStellarTransaction({} as never, 'h')).resolves.toBe(
-      'landed'
-    )
+    await expect(
+      probeStellarTransaction({} as never, ChainId.XLM, 'h')
+    ).resolves.toBe('landed')
   })
 
   // A FAILED transaction still consumed the sequence number, so re-submitting
@@ -34,9 +36,9 @@ describe('probeStellarTransaction', () => {
       status: rpc.Api.GetTransactionStatus.FAILED,
     })
 
-    await expect(probeStellarTransaction({} as never, 'h')).resolves.toBe(
-      'landed'
-    )
+    await expect(
+      probeStellarTransaction({} as never, ChainId.XLM, 'h')
+    ).resolves.toBe('landed')
   })
 
   it('reports NOT_FOUND distinctly from a failed probe', async () => {
@@ -44,9 +46,9 @@ describe('probeStellarTransaction', () => {
       status: rpc.Api.GetTransactionStatus.NOT_FOUND,
     })
 
-    await expect(probeStellarTransaction({} as never, 'h')).resolves.toBe(
-      'not-found'
-    )
+    await expect(
+      probeStellarTransaction({} as never, ChainId.XLM, 'h')
+    ).resolves.toBe('not-found')
   })
 
   // The caller must not trust a re-submit error after this: the transaction may
@@ -56,8 +58,8 @@ describe('probeStellarTransaction', () => {
       new AggregateError([new Error('boom')], 'All 2 Stellar RPCs failed')
     )
 
-    await expect(probeStellarTransaction({} as never, 'h')).resolves.toBe(
-      'unknown'
-    )
+    await expect(
+      probeStellarTransaction({} as never, ChainId.XLM, 'h')
+    ).resolves.toBe('unknown')
   })
 })
