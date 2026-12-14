@@ -1,5 +1,7 @@
 import type { LiFiStepExtended } from '@lifi/sdk'
+import { encodeFunctionData, type Hex } from 'viem'
 import { describe, expect, it } from 'vitest'
+import { approveAbi } from '../utils/abi.js'
 import { canBatchSteps } from './canBatchSteps.js'
 
 const TOKEN_A = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
@@ -68,6 +70,27 @@ const step = ({
     },
     ...rest,
   }) as unknown as LiFiStepExtended
+
+const approveStep = (
+  id: string,
+  token: string,
+  spender: string,
+  amount: bigint
+): LiFiStepExtended =>
+  step({
+    id,
+    fromTokenAddress: token,
+    transactionRequest: {
+      chainId: 1,
+      to: token,
+      data: encodeFunctionData({
+        abi: approveAbi,
+        functionName: 'approve',
+        args: [spender as Hex, amount],
+      }),
+      value: '0',
+    },
+  })
 
 describe('canBatchSteps', () => {
   it('accepts same-chain steps that carry their own transaction', () => {
@@ -142,5 +165,56 @@ describe('canBatchSteps', () => {
         step({ id: 'b' }),
       ])
     ).toBe(false)
+  })
+
+  describe('allowance set by an earlier approve in the batch', () => {
+    const execute = (): LiFiStepExtended =>
+      step({ id: 'execute', approvalAddress: SPENDER })
+
+    it('accepts an approve of the source token to the approval address', () => {
+      expect(
+        canBatchSteps([
+          approveStep('approve-a', TOKEN_A, SPENDER, 1_000_000n),
+          approveStep('approve-b', TOKEN_B, SPENDER, 5n),
+          execute(),
+        ])
+      ).toBe(true)
+    })
+
+    it('rejects an approve below fromAmount', () => {
+      expect(
+        canBatchSteps([
+          approveStep('approve', TOKEN_A, SPENDER, 999_999n),
+          execute(),
+        ])
+      ).toBe(false)
+    })
+
+    it('rejects an approve to another spender', () => {
+      expect(
+        canBatchSteps([
+          approveStep('approve', TOKEN_A, ROUTER, 1_000_000n),
+          execute(),
+        ])
+      ).toBe(false)
+    })
+
+    it('rejects an approve of another token', () => {
+      expect(
+        canBatchSteps([
+          approveStep('approve', TOKEN_B, SPENDER, 1_000_000n),
+          execute(),
+        ])
+      ).toBe(false)
+    })
+
+    it('rejects an approve that comes after the step', () => {
+      expect(
+        canBatchSteps([
+          execute(),
+          approveStep('approve', TOKEN_A, SPENDER, 1_000_000n),
+        ])
+      ).toBe(false)
+    })
   })
 })
