@@ -9,6 +9,7 @@ import type {
 
 export type GetStatusRequestExtended = GetStatusRequest & {
   fromAddress?: string
+  toAddress?: string
 }
 
 /** A Smart Deposits lookup by deposit address and source chain; resolves `getStatus` to `SmartDepositsStatusResponse`. */
