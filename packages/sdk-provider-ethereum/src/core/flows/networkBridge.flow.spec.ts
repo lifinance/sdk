@@ -123,6 +123,7 @@ describe('a bridge: source transaction, /status to DONE, RECEIVING_CHAIN', () =>
       fromChain: String(SOURCE_CHAIN_ID),
       fromAddress: WALLET_ADDRESS,
       toChain: String(DESTINATION_CHAIN_ID),
+      toAddress: WALLET_ADDRESS,
       txHash: sourceHash,
       bridge: 'stargate',
     })

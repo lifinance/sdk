@@ -117,6 +117,7 @@ describe('a native-token swap, through the real viem actions', () => {
       fromChain: String(SOURCE_CHAIN_ID),
       fromAddress: WALLET_ADDRESS,
       toChain: String(SOURCE_CHAIN_ID),
+      toAddress: WALLET_ADDRESS,
       txHash: network.signed[0].hash,
       bridge: 'paraswap',
     })
