@@ -145,6 +145,7 @@ describe('Tron on-chain failure', () => {
         fromChain: '728126428',
         fromAddress: WALLET_ADDRESS,
         toChain: '728126428',
+        toAddress: WALLET_ADDRESS,
         txHash: retriedHash,
         bridge: 'sunswap',
       },

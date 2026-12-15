@@ -73,6 +73,7 @@ describe('Stellar same-chain swap', () => {
         fromChain: String(ChainId.XLM),
         fromAddress: page.walletAddress,
         toChain: String(ChainId.XLM),
+        toAddress: page.walletAddress,
         txHash: hash,
         bridge: 'soroswap',
       },

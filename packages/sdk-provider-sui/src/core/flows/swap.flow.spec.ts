@@ -63,6 +63,7 @@ describe('Sui same-chain swap', () => {
         fromChain: String(ChainId.SUI),
         fromAddress: page.walletAddress,
         toChain: String(ChainId.SUI),
+        toAddress: page.walletAddress,
         txHash: digest,
         bridge: 'cetus',
       },

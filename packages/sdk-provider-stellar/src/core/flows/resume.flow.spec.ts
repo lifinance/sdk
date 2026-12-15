@@ -72,6 +72,7 @@ const statusQueryOf = (page: Page, txHash: string) => ({
   fromChain: String(ChainId.XLM),
   fromAddress: page.walletAddress,
   toChain: String(ChainId.XLM),
+  toAddress: page.walletAddress,
   txHash,
   bridge: 'soroswap',
 })

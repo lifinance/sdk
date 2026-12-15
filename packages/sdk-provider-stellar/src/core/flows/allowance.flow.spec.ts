@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ARB_EXPLORER_URL,
   BRIDGE_RECEIVED_AMOUNT,
+  BRIDGE_TO_ADDRESS,
   buildRoute,
   CCTP_SPENDER,
   destinationTxHashOf,
@@ -173,6 +174,7 @@ describe('Stellar allowance (CCTP bridge leg pulls with transfer_from)', () => {
         fromChain: String(ChainId.XLM),
         fromAddress: page.walletAddress,
         toChain: String(ChainId.ARB),
+        toAddress: BRIDGE_TO_ADDRESS,
         txHash: hashOf(network.quotes[0]),
         bridge: 'cctp',
       },
