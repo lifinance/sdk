@@ -66,6 +66,7 @@ describe('Stellar bridge (cross-chain step)', () => {
         fromChain: String(ChainId.XLM),
         fromAddress: page.walletAddress,
         toChain: String(ChainId.ARB),
+        toAddress: BRIDGE_TO_ADDRESS,
         txHash: hash,
         bridge: 'allbridge',
       },

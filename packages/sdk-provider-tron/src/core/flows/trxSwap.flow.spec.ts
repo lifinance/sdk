@@ -93,6 +93,7 @@ describe('Tron TRX same-chain swap', () => {
         fromChain: '728126428',
         fromAddress: WALLET_ADDRESS,
         toChain: '728126428',
+        toAddress: WALLET_ADDRESS,
         txHash,
         bridge: 'sunswap',
       },

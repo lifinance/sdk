@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ARB_EXPLORER_URL,
   BRIDGE_RECEIVED_AMOUNT,
+  BRIDGE_TO_ADDRESS,
   BTC_EXPLORER_URL,
   buildRoute,
   CANCEL_FEE,
@@ -224,6 +225,7 @@ describe('Bitcoin on-chain failure: a cancelled replacement', () => {
         fromChain: String(ChainId.BTC),
         fromAddress: page.walletAddress,
         toChain: String(ChainId.ARB),
+        toAddress: BRIDGE_TO_ADDRESS,
         txHash: retriedTxid,
         bridge: 'thorswap',
       },

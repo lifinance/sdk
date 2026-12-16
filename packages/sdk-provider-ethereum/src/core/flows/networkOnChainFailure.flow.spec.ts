@@ -206,6 +206,7 @@ describe('the swap reverts on chain, then "Try again"', () => {
       fromChain: String(SOURCE_CHAIN_ID),
       fromAddress: WALLET_ADDRESS,
       toChain: String(SOURCE_CHAIN_ID),
+      toAddress: WALLET_ADDRESS,
       txHash: retried.hash,
       bridge: 'paraswap',
     })
