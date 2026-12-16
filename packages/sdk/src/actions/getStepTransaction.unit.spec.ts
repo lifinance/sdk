@@ -182,7 +182,14 @@ describe('getStepTransaction', () => {
       await getStepTransaction(client, getSolanaStep())
 
       expect(requestedUrl()).not.toContain('svmPriorityFeeLevel')
-      expect(requestedUrl()).not.toContain('?')
+    })
+
+    it('sends no query string when no Solana route options are set', async () => {
+      await getStepTransaction(client, getSolanaStep())
+
+      expect(requestedUrl()).toBe(
+        `${client.config.apiUrl}/advanced/stepTransaction`
+      )
     })
 
     // react-native-url-polyfill and similar polyfills do not implement
