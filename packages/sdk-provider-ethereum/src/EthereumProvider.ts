@@ -7,7 +7,7 @@ import {
 import { isAddress } from 'viem'
 import { getEthereumBalance } from './actions/getEthereumBalance.js'
 import { resolveEthereumAddress } from './actions/resolveEthereumAddress.js'
-import { canBatchSteps } from './core/canBatchSteps.js'
+import { mayBatchSteps } from './core/canBatchSteps.js'
 import { EthereumStepExecutor } from './core/EthereumStepExecutor.js'
 import { executeBatchedSteps } from './core/executeBatchedSteps.js'
 import type { EthereumProviderOptions, EthereumSDKProvider } from './types.js'
@@ -62,7 +62,7 @@ export function EthereumProvider(
     async tryExecuteBatchedSteps(
       options: BatchedStepsExecutionOptions
     ): Promise<boolean> {
-      if (!canBatchSteps(options.steps)) {
+      if (!mayBatchSteps(options.steps)) {
         return false
       }
       if (!_options.getWalletClient) {
@@ -79,6 +79,7 @@ export function EthereumProvider(
         statusManager,
         walletClient,
         switchChain: _options.switchChain,
+        executionOptions: options.executionOptions,
         signal: options.signal,
       })
     },

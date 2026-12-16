@@ -3,6 +3,7 @@ import {
   CLEARED_TRANSACTION_FIELDS,
   ExecuteStepRetryError,
   type ExecutionAction,
+  type ExecutionOptions,
   type ExtendedChain,
   hasOpenTransaction,
   isFinalTransactionError,
@@ -10,8 +11,10 @@ import {
   type LiFiStepExtended,
   type SDKClient,
   type StatusManager,
+  stepComparison,
   type StepExecutor,
   TransactionError,
+  type TransactionParameters,
   WaitForTransactionStatusTask,
 } from '@lifi/sdk'
 import type { Address, Client, Hash, Hex } from 'viem'
@@ -23,7 +26,8 @@ import { parseEthereumErrors } from '../errors/parseEthereumErrors.js'
 import type { Call, WalletCallReceipt } from '../types.js'
 import { convertExtendedChain } from '../utils/convertExtendedChain.js'
 import { getSendChain } from '../utils/getSendChain.js'
-import { canBatchSteps } from './canBatchSteps.js'
+import { canBatchSteps, mayBatchSteps } from './canBatchSteps.js'
+import { getUpdatedStep } from './tasks/helpers/getUpdatedStep.js'
 import { switchChain } from './tasks/helpers/switchChain.js'
 import { updateActionWithReceipt } from './tasks/helpers/updateActionWithReceipt.js'
 
@@ -34,6 +38,7 @@ export type ExecuteBatchedStepsOptions = {
   statusManager: StatusManager
   walletClient: Client
   switchChain?: (chainId: number) => Promise<Client | undefined>
+  executionOptions?: ExecutionOptions
   signal?: AbortSignal
 }
 
@@ -74,6 +79,11 @@ const getSharedOpenBatch = (steps: LiFiStepExtended[]): Hash | undefined => {
  * again. Any other open transaction falls back to per-step execution, whose
  * pipeline resumes each step on its own.
  *
+ * A restart (`prepareRestart`) drops every `transactionRequest`. The steps
+ * without one are fetched again (`/stepTransaction` and `stepComparison`, as
+ * per step) and judged by `canBatchSteps`: if they pass, the restart signs a
+ * new bundle; if not, they are reset and run per step.
+ *
  * @returns `true` when the batch path handled the steps (success, pause, or
  *   failure that marked the unfinished steps FAILED). `false` to fall back to
  *   per-step execution.
@@ -90,11 +100,12 @@ export async function executeBatchedSteps(
     stepExecutor,
     statusManager,
     switchChain: switchChainCallback,
+    executionOptions,
     signal,
   } = options
   let { walletClient } = options
 
-  if (!canBatchSteps(steps)) {
+  if (!mayBatchSteps(steps)) {
     return false
   }
 
@@ -112,6 +123,14 @@ export async function executeBatchedSteps(
     // A transaction of another shape may still land: a per-step send, or a
     // batch that not every step follows. Only the per-step pipeline knows how
     // to wait for each one.
+    return false
+  }
+
+  // A restart (`prepareRestart`) drops every `transactionRequest`; they are
+  // fetched again below, before the steps are judged. A step that kept its
+  // transaction is judged now, before anything is fetched or prompted.
+  const needsTransactions = steps.some((step) => !step.transactionRequest)
+  if (!openBatchId && !needsTransactions && !canBatchSteps(steps)) {
     return false
   }
 
@@ -157,6 +176,25 @@ export async function executeBatchedSteps(
   const toChain = await client.getChainById(steps.at(-1)!.action.toChainId)
 
   try {
+    if (!openBatchId && needsTransactions) {
+      await fetchStepTransactions({
+        client,
+        steps,
+        statusManager,
+        allowUserInteraction: stepExecutor.allowUserInteraction,
+        executionOptions,
+      })
+      if (!canBatchSteps(steps)) {
+        // Nothing was sent. Reset the steps so that per-step execution
+        // starts them clean.
+        for (const step of steps) {
+          step.execution = undefined
+          statusManager.updateStepInRoute(step)
+        }
+        return false
+      }
+    }
+
     const switched = await switchChain(
       walletClient,
       chainId,
@@ -186,7 +224,13 @@ export async function executeBatchedSteps(
 
     const taskId =
       openBatchId ??
-      (await sendBatch({ steps, statusManager, walletClient, fromChain }))
+      (await sendBatch({
+        steps,
+        statusManager,
+        walletClient,
+        fromChain,
+        executionOptions,
+      }))
 
     await waitForBatch({
       client,
@@ -244,26 +288,93 @@ export async function executeBatchedSteps(
   }
 }
 
+/**
+ * Fetches a transaction for every step that has none, as
+ * `EthereumPrepareTransactionTask` does for one step: `/stepTransaction`,
+ * then `stepComparison`, which asks `acceptExchangeRateUpdateHook` when the
+ * new quote moved beyond slippage. The steps run in order, so the user
+ * answers any prompts in route order.
+ */
+async function fetchStepTransactions({
+  client,
+  steps,
+  statusManager,
+  allowUserInteraction,
+  executionOptions,
+}: {
+  client: SDKClient
+  steps: LiFiStepExtended[]
+  statusManager: StatusManager
+  allowUserInteraction: boolean
+  executionOptions?: ExecutionOptions
+}): Promise<void> {
+  for (const step of steps) {
+    if (step.transactionRequest) {
+      continue
+    }
+    const updatedStep = await getUpdatedStep(client, step, executionOptions)
+    const comparedStep = await stepComparison(
+      statusManager,
+      step,
+      updatedStep,
+      allowUserInteraction,
+      executionOptions
+    )
+    Object.assign(step, { ...comparedStep, execution: step.execution })
+  }
+}
+
+/**
+ * The step's prebuilt transaction, passed through
+ * `updateTransactionRequestHook` as the per-step pipeline does in
+ * `EthereumPrepareTransactionTask`, so the integrator can still change each
+ * call (for example append a builder code to its calldata).
+ */
+async function getCallTransactionRequest(
+  step: LiFiStepExtended,
+  executionOptions: ExecutionOptions | undefined
+): Promise<TransactionParameters> {
+  const tx = step.transactionRequest!
+  const transactionRequest: TransactionParameters = {
+    chainId: tx.chainId,
+    to: tx.to,
+    from: tx.from,
+    data: tx.data,
+    value: tx.value === undefined ? undefined : BigInt(tx.value),
+  }
+  if (!executionOptions?.updateTransactionRequestHook) {
+    return transactionRequest
+  }
+  const customized = await executionOptions.updateTransactionRequestHook({
+    requestType: 'transaction',
+    ...transactionRequest,
+  })
+  return { ...transactionRequest, ...customized }
+}
+
 async function sendBatch({
   steps,
   statusManager,
   walletClient,
   fromChain,
+  executionOptions,
 }: {
   steps: LiFiStepExtended[]
   statusManager: StatusManager
   walletClient: Client
   fromChain: ExtendedChain
+  executionOptions?: ExecutionOptions
 }): Promise<Hash> {
-  const calls: Call[] = steps.map((step) => {
-    const tx = step.transactionRequest!
-    return {
+  const calls: Call[] = []
+  for (const step of steps) {
+    const tx = await getCallTransactionRequest(step, executionOptions)
+    calls.push({
       chainId: fromChain.id,
       to: tx.to as Address,
       data: tx.data as Hex,
-      value: tx.value === undefined ? undefined : BigInt(tx.value),
-    }
-  })
+      value: tx.value,
+    })
+  }
 
   // Checked right before the wallet call: a late write of an older run can
   // merge its transaction into an action during the awaits above.

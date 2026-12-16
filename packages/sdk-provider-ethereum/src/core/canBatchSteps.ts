@@ -50,8 +50,8 @@ const hasAllowance = (
 
 /**
  * True when the per-step pipeline would add nothing to the step before it
- * sends `transactionRequest`: no allowance for the SDK to set, no relayed
- * lane, and no transaction to fetch.
+ * sends `transactionRequest`: no allowance for the SDK to set and no
+ * relayed lane.
  *
  * A step whose allowance the SDK would set, and that no earlier `approve`
  * in the batch covers, is excluded: the batch would revert without it.
@@ -62,17 +62,18 @@ const isSelfContainedStep = (
 ): boolean =>
   Boolean(step.transactionRequest?.data) &&
   Boolean(step.transactionRequest?.to) &&
-  !isGaslessStep(step) &&
-  step.executionType !== 'message' &&
-  !step.typedData?.length &&
   hasAllowance(step, earlierSteps)
 
 /**
- * True when `steps` can share one EIP-5792 `wallet_sendCalls`: two or more
- * steps on one chain, none of them DONE, each self-contained (see
- * `isSelfContainedStep`). A mixed resume falls back to per-step execution.
+ * True when `steps` may share one EIP-5792 `wallet_sendCalls`, judged
+ * without their transactions: two or more steps on one chain, none of them
+ * DONE, none on a relayed or gasless lane.
+ *
+ * A restart (`prepareRestart`) drops every `transactionRequest`, so this is
+ * the check made before the steps are fetched again. `canBatchSteps`
+ * decides once they have their transactions.
  */
-export function canBatchSteps(steps: LiFiStepExtended[]): boolean {
+export function mayBatchSteps(steps: LiFiStepExtended[]): boolean {
   if (steps.length < 2) {
     return false
   }
@@ -83,10 +84,26 @@ export function canBatchSteps(steps: LiFiStepExtended[]): boolean {
   }
 
   return steps.every(
-    (step, index) =>
+    (step) =>
       step.action.fromChainId === chainId &&
       step.action.toChainId === chainId &&
       step.execution?.status !== 'DONE' &&
+      !isGaslessStep(step) &&
+      step.executionType !== 'message' &&
+      !step.typedData?.length
+  )
+}
+
+/**
+ * True when `steps` can share one EIP-5792 `wallet_sendCalls`: they pass
+ * `mayBatchSteps`, and each is self-contained (see `isSelfContainedStep`).
+ * A mixed resume falls back to per-step execution.
+ */
+export function canBatchSteps(steps: LiFiStepExtended[]): boolean {
+  return (
+    mayBatchSteps(steps) &&
+    steps.every((step, index) =>
       isSelfContainedStep(step, steps.slice(0, index))
+    )
   )
 }

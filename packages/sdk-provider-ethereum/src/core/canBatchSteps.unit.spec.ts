@@ -2,7 +2,7 @@ import type { LiFiStepExtended } from '@lifi/sdk'
 import { encodeFunctionData, type Hex } from 'viem'
 import { describe, expect, it } from 'vitest'
 import { approveAbi } from '../utils/abi.js'
-import { canBatchSteps } from './canBatchSteps.js'
+import { canBatchSteps, mayBatchSteps } from './canBatchSteps.js'
 
 const TOKEN_A = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
 const TOKEN_B = '0xdac17f958d2ee523a2206206994597c13d831ec7'
@@ -165,6 +165,36 @@ describe('canBatchSteps', () => {
         step({ id: 'b' }),
       ])
     ).toBe(false)
+  })
+
+  describe('mayBatchSteps', () => {
+    it('accepts steps whose transactions a restart dropped', () => {
+      const restarted = [step({ id: 'a' }), step({ id: 'b' })]
+      for (const s of restarted) {
+        s.transactionRequest = undefined
+      }
+      expect(mayBatchSteps(restarted)).toBe(true)
+      expect(canBatchSteps(restarted)).toBe(false)
+    })
+
+    it('rejects a single step, a DONE step, a relayed step and a cross-chain step', () => {
+      const done = step({ id: 'a' })
+      done.execution = { startedAt: Date.now(), status: 'DONE', actions: [] }
+      expect(mayBatchSteps([step()])).toBe(false)
+      expect(mayBatchSteps([done, step({ id: 'b' })])).toBe(false)
+      expect(
+        mayBatchSteps([
+          step({ id: 'a', executionType: 'message' } as StepOverrides),
+          step({ id: 'b' }),
+        ])
+      ).toBe(false)
+      expect(
+        mayBatchSteps([
+          step({ id: 'a', action: { ...step().action, toChainId: 10 } }),
+          step({ id: 'b' }),
+        ])
+      ).toBe(false)
+    })
   })
 
   describe('allowance set by an earlier approve in the batch', () => {

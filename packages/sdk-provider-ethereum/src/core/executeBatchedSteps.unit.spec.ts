@@ -20,12 +20,16 @@ const ROUTER = '0x1231deb6f5749ef6ce6943a275a1d3e7486f4eae' as Address
 const BATCH_ID = `0x${'ba'.repeat(32)}` as Hex
 const TX_HASH = `0x${'cd'.repeat(32)}` as Hex
 
-const { isBatchingSupported, waitForBatchTransactionReceipt } = vi.hoisted(
-  () => ({
+const { isBatchingSupported, waitForBatchTransactionReceipt, getUpdatedStep } =
+  vi.hoisted(() => ({
     isBatchingSupported: vi.fn(),
     waitForBatchTransactionReceipt: vi.fn(),
-  })
-)
+    getUpdatedStep: vi.fn(),
+  }))
+
+vi.mock('./tasks/helpers/getUpdatedStep.js', () => ({
+  getUpdatedStep,
+}))
 
 vi.mock('../actions/isBatchingSupported.js', () => ({
   isBatchingSupported,
@@ -127,6 +131,19 @@ const withOpenAction = (
 }
 
 const openBatch = { taskId: BATCH_ID, txType: 'batched', callCount: 2 }
+
+/** The step as `prepareRestart` leaves it: no `transactionRequest`. */
+const restarted = (step: LiFiStepExtended): LiFiStepExtended => {
+  step.transactionRequest = undefined
+  return step
+}
+
+/** `/stepTransaction` answers with fresh calldata for the step. */
+const refetchedAs = (data: string) => (_client: unknown, s: LiFiStepExtended) =>
+  Promise.resolve({
+    ...structuredClone({ ...s, execution: undefined }),
+    transactionRequest: { chainId: SOURCE_CHAIN, to: ROUTER, data, value: 0n },
+  })
 
 describe('executeBatchedSteps', () => {
   let sendCalls: ReturnType<typeof vi.fn>
@@ -252,6 +269,39 @@ describe('executeBatchedSteps', () => {
     }
   })
 
+  it('passes every call through updateTransactionRequestHook', async () => {
+    const steps = [dexStep('approve', '0xaaa1'), dexStep('execute', '0xccc3')]
+    const updateTransactionRequestHook = vi.fn(async (request) => ({
+      data: `${request.data}beef`,
+    }))
+
+    const handled = await executeBatchedSteps({
+      client,
+      steps,
+      stepExecutor,
+      statusManager,
+      walletClient: walletClient as never,
+      executionOptions: { updateTransactionRequestHook },
+    })
+
+    expect(handled).toBe(true)
+    expect(updateTransactionRequestHook).toHaveBeenCalledTimes(2)
+    expect(updateTransactionRequestHook).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        requestType: 'transaction',
+        to: ROUTER,
+        data: '0xaaa1',
+        value: 0n,
+      })
+    )
+    const params = sendCalls.mock.calls[0]?.[0]
+    expect(params.calls).toEqual([
+      expect.objectContaining({ to: ROUTER, data: '0xaaa1beef', value: 0n }),
+      expect.objectContaining({ to: ROUTER, data: '0xccc3beef', value: 0n }),
+    ])
+  })
+
   it('marks every pending step FAILED when sendCalls rejects', async () => {
     sendCalls.mockRejectedValue(new Error('user rejected'))
     const steps = [dexStep('approve-a', '0xaaa1'), dexStep('execute', '0xccc3')]
@@ -334,6 +384,112 @@ describe('executeBatchedSteps', () => {
     expect(steps.some((s) => s.execution?.status === 'ACTION_REQUIRED')).toBe(
       false
     )
+  })
+
+  describe('restart', () => {
+    it('fetches the transactions again and signs a new bundle', async () => {
+      getUpdatedStep
+        .mockImplementationOnce(refetchedAs('0xaaa9'))
+        .mockImplementationOnce(refetchedAs('0xccc9'))
+      const steps = [
+        restarted(dexStep('approve', '0xaaa1')),
+        restarted(dexStep('execute', '0xccc3')),
+      ]
+
+      const handled = await executeBatchedSteps({
+        client,
+        steps,
+        stepExecutor,
+        statusManager,
+        walletClient: walletClient as never,
+      })
+
+      expect(handled).toBe(true)
+      expect(getUpdatedStep).toHaveBeenCalledTimes(2)
+      expect(sendCalls).toHaveBeenCalledTimes(1)
+      expect(
+        sendCalls.mock.calls[0]?.[0].calls.map((c: { data: string }) => c.data)
+      ).toEqual(['0xaaa9', '0xccc9'])
+      expect(steps.every((s) => s.execution?.status === 'DONE')).toBe(true)
+    })
+
+    it('resets the steps and falls back when the fetched steps cannot be batched', async () => {
+      getUpdatedStep
+        .mockImplementationOnce(refetchedAs('0xaaa9'))
+        .mockImplementationOnce(async (_client, s: LiFiStepExtended) => ({
+          ...s,
+          execution: undefined,
+          transactionRequest: undefined,
+        }))
+      const steps = [
+        restarted(dexStep('approve', '0xaaa1')),
+        restarted(dexStep('execute', '0xccc3')),
+      ]
+
+      const handled = await executeBatchedSteps({
+        client,
+        steps,
+        stepExecutor,
+        statusManager,
+        walletClient: walletClient as never,
+      })
+
+      expect(handled).toBe(false)
+      expect(sendCalls).not.toHaveBeenCalled()
+      expect(steps.every((s) => s.execution === undefined)).toBe(true)
+    })
+
+    it('fails every step when the user declines the new exchange rate', async () => {
+      getUpdatedStep.mockImplementationOnce(
+        async (_client, s: LiFiStepExtended) => ({
+          ...(await refetchedAs('0xaaa9')(_client, s)),
+          estimate: { ...s.estimate, toAmountMin: '1' },
+        })
+      )
+      const steps = [
+        restarted(dexStep('approve', '0xaaa1')),
+        restarted(dexStep('execute', '0xccc3')),
+      ]
+
+      await expect(
+        executeBatchedSteps({
+          client,
+          steps,
+          stepExecutor,
+          statusManager,
+          walletClient: walletClient as never,
+          executionOptions: {
+            acceptExchangeRateUpdateHook: vi.fn().mockResolvedValue(false),
+          },
+        })
+      ).rejects.toMatchObject({
+        code: LiFiErrorCode.ExchangeRateUpdateCanceled,
+      })
+
+      expect(sendCalls).not.toHaveBeenCalled()
+      expect(steps.every((s) => s.execution?.status === 'FAILED')).toBe(true)
+    })
+
+    it('waits for the open batch without fetching or signing', async () => {
+      const steps = [
+        restarted(withOpenAction(dexStep('approve', '0xaaa1'), openBatch)),
+        restarted(withOpenAction(dexStep('execute', '0xccc3'), openBatch)),
+      ]
+
+      const handled = await executeBatchedSteps({
+        client,
+        steps,
+        stepExecutor,
+        statusManager,
+        walletClient: walletClient as never,
+      })
+
+      expect(handled).toBe(true)
+      expect(getUpdatedStep).not.toHaveBeenCalled()
+      expect(sendCalls).not.toHaveBeenCalled()
+      expect(waitForBatchTransactionReceipt).toHaveBeenCalledTimes(1)
+      expect(steps.every((s) => s.execution?.status === 'DONE')).toBe(true)
+    })
   })
 
   it('falls back to per-step execution when another transaction is open', async () => {
