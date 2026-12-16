@@ -41,8 +41,11 @@ export const getStepTransaction = async (
     if (svmPriorityFeeLevel) {
       queryParams.set('svmPriorityFeeLevel', svmPriorityFeeLevel)
     }
-    if (queryParams.size > 0) {
-      requestUrl = `${requestUrl}?${queryParams}`
+    // Not `queryParams.size`: polyfills such as react-native-url-polyfill
+    // leave it undefined, which would drop every param.
+    const query = queryParams.toString()
+    if (query) {
+      requestUrl = `${requestUrl}?${query}`
     }
   }
 
