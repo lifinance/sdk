@@ -62,6 +62,32 @@ describe('getRelayedTransactionStatus', () => {
       expect(result).toEqual(mockStatusResponseData)
     })
 
+    it('omits undefined chain fields from the relayer query', async () => {
+      let capturedUrl = ''
+      server.use(
+        http.get(
+          `${client.config.apiUrl}/relayer/status/:taskId`,
+          async ({ request: statusRequest }) => {
+            capturedUrl = statusRequest.url
+            return HttpResponse.json(mockSuccessResponse)
+          }
+        )
+      )
+
+      await getRelayedTransactionStatus(client, {
+        ...createMockRelayStatusRequest(),
+        fromChain: undefined,
+        toChain: undefined,
+        bridge: undefined,
+      })
+
+      const url = new URL(capturedUrl)
+      expect(url.pathname).toContain('/relayer/status/')
+      expect(url.searchParams.has('fromChain')).toBe(false)
+      expect(url.searchParams.has('toChain')).toBe(false)
+      expect(url.searchParams.has('bridge')).toBe(false)
+    })
+
     it('should pass request options correctly', async () => {
       const mockAbortController = new AbortController()
       const options: RequestOptions = {
