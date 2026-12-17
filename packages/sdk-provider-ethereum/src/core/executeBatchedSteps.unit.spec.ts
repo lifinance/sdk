@@ -132,9 +132,17 @@ const withOpenAction = (
 
 const openBatch = { taskId: BATCH_ID, txType: 'batched', callCount: 2 }
 
-/** The step as `prepareRestart` leaves it: no `transactionRequest`. */
+/**
+ * The step as `prepareRestart` leaves it after a failed bundle: no
+ * `transactionRequest`, and its execution kept with the final action dropped.
+ */
 const restarted = (step: LiFiStepExtended): LiFiStepExtended => {
   step.transactionRequest = undefined
+  step.execution ??= {
+    startedAt: 1,
+    status: 'FAILED',
+    actions: [],
+  } as unknown as LiFiStepExtended['execution']
   return step
 }
 
@@ -384,6 +392,27 @@ describe('executeBatchedSteps', () => {
     expect(steps.some((s) => s.execution?.status === 'ACTION_REQUIRED')).toBe(
       false
     )
+  })
+
+  it('runs a first run without prebuilt calldata per step, without fetching', async () => {
+    const steps = [dexStep('a', '0xaaa1'), dexStep('b', '0xccc3')]
+    for (const step of steps) {
+      step.transactionRequest = undefined
+    }
+
+    const handled = await executeBatchedSteps({
+      client,
+      steps,
+      stepExecutor,
+      statusManager,
+      walletClient: walletClient as never,
+    })
+
+    expect(handled).toBe(false)
+    expect(getUpdatedStep).not.toHaveBeenCalled()
+    expect(isBatchingSupported).not.toHaveBeenCalled()
+    expect(sendCalls).not.toHaveBeenCalled()
+    expect(steps.every((s) => s.execution === undefined)).toBe(true)
   })
 
   describe('restart', () => {

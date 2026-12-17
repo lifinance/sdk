@@ -130,6 +130,14 @@ export async function executeBatchedSteps(
   // fetched again below, before the steps are judged. A step that kept its
   // transaction is judged now, before anything is fetched or prompted.
   const needsTransactions = steps.some((step) => !step.transactionRequest)
+  // Only a restart of steps that ran before is fetched: `prepareRestart`
+  // keeps each step's execution, and the batch path initializes every step.
+  // A first run without prebuilt calldata runs per step: there, each step
+  // is fetched after the previous one landed, with its received amount.
+  const isRestart = steps.every((step) => step.execution)
+  if (!openBatchId && needsTransactions && !isRestart) {
+    return false
+  }
   if (!openBatchId && !needsTransactions && !canBatchSteps(steps)) {
     return false
   }
