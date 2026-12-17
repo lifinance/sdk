@@ -1,5 +1,12 @@
 # @lifi/sdk-provider-zcash
 
+## 4.0.6
+
+### Patch Changes
+
+- Updated dependencies [[`6949966`](https://github.com/lifinance/sdk/commit/694996649d908a73f093c0111f8aef5897653515), [`d83edff`](https://github.com/lifinance/sdk/commit/d83edff0fedb9632ebdc2d7b2b84911a51592e75), [`4bcfa9f`](https://github.com/lifinance/sdk/commit/4bcfa9f67e262be37df76251b5958ee75b27a6b6)]:
+  - @lifi/sdk@4.16.0
+
 ## 4.0.5
 
 ### Patch Changes

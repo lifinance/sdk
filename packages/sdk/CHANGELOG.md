@@ -1,5 +1,17 @@
 # @lifi/sdk
 
+## 4.16.0
+
+### Minor Changes
+
+- [#585](https://github.com/lifinance/sdk/pull/585) [`d83edff`](https://github.com/lifinance/sdk/commit/d83edff0fedb9632ebdc2d7b2b84911a51592e75) Thanks [@mmioana](https://github.com/mmioana)! - Send the remaining steps of a same-chain route in one EIP-5792 `wallet_sendCalls` when the wallet supports atomic batching and every step carries its own transaction. Providers can opt in through the new optional `SDKProvider.tryExecuteBatchedSteps`.
+
+### Patch Changes
+
+- [#588](https://github.com/lifinance/sdk/pull/588) [`6949966`](https://github.com/lifinance/sdk/commit/694996649d908a73f093c0111f8aef5897653515) Thanks [@maxklenk](https://github.com/maxklenk)! - Keep `svmSponsor`, `jitoBundle` and `svmPriorityFeeLevel` on step transaction requests in environments whose `URLSearchParams` lacks `size`, such as React Native with `react-native-url-polyfill`.
+
+- [#586](https://github.com/lifinance/sdk/pull/586) [`4bcfa9f`](https://github.com/lifinance/sdk/commit/4bcfa9f67e262be37df76251b5958ee75b27a6b6) Thanks [@Kayanski](https://github.com/Kayanski)! - Send the step's `toAddress` in the status request, so a swap paid to another wallet reports the amount that wallet received.
+
 ## 4.15.0
 
 ### Minor Changes
