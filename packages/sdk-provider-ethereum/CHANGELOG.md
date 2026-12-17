@@ -1,5 +1,16 @@
 # @lifi/sdk-provider-ethereum
 
+## 4.5.0
+
+### Minor Changes
+
+- [#585](https://github.com/lifinance/sdk/pull/585) [`d83edff`](https://github.com/lifinance/sdk/commit/d83edff0fedb9632ebdc2d7b2b84911a51592e75) Thanks [@mmioana](https://github.com/mmioana)! - Send the remaining steps of a same-chain route in one EIP-5792 `wallet_sendCalls` when the wallet supports atomic batching and every step carries its own transaction. Providers can opt in through the new optional `SDKProvider.tryExecuteBatchedSteps`.
+
+### Patch Changes
+
+- Updated dependencies [[`6949966`](https://github.com/lifinance/sdk/commit/694996649d908a73f093c0111f8aef5897653515), [`d83edff`](https://github.com/lifinance/sdk/commit/d83edff0fedb9632ebdc2d7b2b84911a51592e75), [`4bcfa9f`](https://github.com/lifinance/sdk/commit/4bcfa9f67e262be37df76251b5958ee75b27a6b6)]:
+  - @lifi/sdk@4.16.0
+
 ## 4.4.0
 
 ### Minor Changes
