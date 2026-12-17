@@ -2,6 +2,7 @@ import type { Route } from '@lifi/types'
 import { LiFiErrorCode } from '../errors/constants.js'
 import { ExecuteStepRetryError, ProviderError } from '../errors/errors.js'
 import type {
+  ExecuteStepRetryParams,
   ExecutionOptions,
   LiFiStepExtended,
   RouteExtended,
@@ -95,6 +96,14 @@ const executeSteps = async (
   client: SDKClient,
   route: RouteExtended
 ): Promise<RouteExtended> => {
+  // A provider's multi-step batch is tried once per run, before any step of
+  // the route is DONE. After a fallback the rest of the route runs per step.
+  let tryBatch = !route.steps.some((step) => step.execution?.status === 'DONE')
+  // Set when the batch asked for a replay (the wallet rejected the 7702
+  // upgrade). Every step of this run then starts with it, so the wallet does
+  // not ask for the upgrade again on each step.
+  let batchRetryParams: ExecuteStepRetryParams | undefined
+
   // Loop over steps and execute them
   for (let index = 0; index < route.steps.length; index++) {
     const execution = executionState.get(route.id)
@@ -152,7 +161,7 @@ const executeSteps = async (
       // Taken from this execution, not looked up again for the retry: a
       // newer execution of the route id has its own.
       const { signal } = execution.abortController
-      let executedStep: LiFiStepExtended
+      let executedStep: LiFiStepExtended | undefined
       try {
         execution.executors.push(stepExecutor)
 
@@ -161,11 +170,56 @@ const executeSteps = async (
           updateRouteExecution(route, execution.executionOptions)
         }
 
+        // Multi-step EIP-5792 batch: the provider sends the remaining steps
+        // in one wallet call, or returns false to keep the per-step loop.
+        const remainingSteps = route.steps.slice(index)
+        let batched = false
+        if (
+          tryBatch &&
+          remainingSteps.length >= 2 &&
+          provider.tryExecuteBatchedSteps
+        ) {
+          tryBatch = false
+          try {
+            batched = await provider.tryExecuteBatchedSteps({
+              client,
+              routeId: route.id,
+              steps: remainingSteps,
+              stepExecutor,
+              executionOptions: execution.executionOptions,
+              signal,
+            })
+          } catch (e) {
+            // Nothing was sent: run the steps one by one with the replay
+            // parameters instead.
+            if (!(e instanceof ExecuteStepRetryError)) {
+              throw e
+            }
+            batchRetryParams = e.retryParams
+          }
+        }
+
+        if (batched) {
+          // Stop when the batch paused (no interaction) or failed mid-flight.
+          if (
+            remainingSteps.some((s) => s.execution?.status !== 'DONE') &&
+            ownsExecution(route)
+          ) {
+            stopRouteExecution(route)
+          }
+          if (!stepExecutor.allowExecution) {
+            return route
+          }
+          // Remaining steps are DONE (or we stopped). The for-loop continues
+          // and skips DONE steps.
+          continue
+        }
+
         try {
           executedStep = await stepExecutor.executeStep(
             client,
             step,
-            undefined,
+            batchRetryParams,
             signal
           )
         } catch (e) {
@@ -179,7 +233,9 @@ const executeSteps = async (
             executedStep = await stepExecutor.executeStep(
               client,
               step,
-              e.retryParams,
+              batchRetryParams
+                ? { ...batchRetryParams, ...e.retryParams }
+                : e.retryParams,
               signal
             )
           } else {
@@ -191,7 +247,11 @@ const executeSteps = async (
       }
 
       // We may reach this point if user interaction isn't allowed. We want to stop execution until we resume it
-      if (executedStep.execution?.status !== 'DONE' && ownsExecution(route)) {
+      if (
+        executedStep &&
+        executedStep.execution?.status !== 'DONE' &&
+        ownsExecution(route)
+      ) {
         stopRouteExecution(route)
       }
 

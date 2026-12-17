@@ -1,5 +1,6 @@
 import type { Mock } from 'vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ExecuteStepRetryError } from '../errors/errors.js'
 import type {
   ExecutionAction,
   InteractionSettings,
@@ -492,5 +493,244 @@ describe('a late transaction write after a newer execution ended', () => {
         ?.txHash
     ).toBe('0xlive')
     expect(oldHook).not.toHaveBeenCalled()
+  })
+})
+
+describe('executeRoute route-level batching', () => {
+  afterEach(() => {
+    executionState.delete('route-batch-test')
+  })
+
+  it('uses tryExecuteBatchedSteps once and skips per-step executeStep', async () => {
+    const executeStep = vi.fn()
+    const tryExecuteBatchedSteps = vi.fn(
+      async ({ steps }: { steps: LiFiStepExtended[] }) => {
+        for (const step of steps) {
+          step.execution = {
+            startedAt: Date.now(),
+            status: 'DONE',
+            actions: [
+              {
+                type: 'SWAP',
+                status: 'DONE',
+                chainId: 1,
+                txType: 'batched',
+                taskId: '0xbatch',
+              },
+            ],
+          }
+        }
+        return true
+      }
+    )
+    const executor: StepExecutor = {
+      allowUserInteraction: true,
+      allowExecution: true,
+      setInteraction: (): void => {},
+      executeStep,
+    }
+    const client = {
+      providers: [
+        {
+          isAddress: (): boolean => true,
+          getStepExecutor: async (): Promise<StepExecutor> => executor,
+          tryExecuteBatchedSteps,
+        },
+      ],
+    } as unknown as SDKClient
+
+    const route = {
+      id: 'route-batch-test',
+      steps: [
+        {
+          id: 'approve',
+          tool: 'some-dex',
+          action: { fromAddress: '0xabc', fromChainId: 1, toChainId: 1 },
+          transactionRequest: { data: '0xapprove', to: '0xtoken' },
+        },
+        {
+          id: 'execute',
+          tool: 'some-dex',
+          action: { fromAddress: '0xabc', fromChainId: 1, toChainId: 1 },
+          transactionRequest: { data: '0xexecute', to: '0xrouter' },
+        },
+      ],
+    } as unknown as RouteExtended
+
+    const result = await executeRoute(client, route)
+
+    expect(tryExecuteBatchedSteps).toHaveBeenCalledTimes(1)
+    expect(executeStep).not.toHaveBeenCalled()
+    expect(result.steps.every((s) => s.execution?.status === 'DONE')).toBe(true)
+  })
+
+  it('falls back to per-step executeStep when tryExecuteBatchedSteps returns false', async () => {
+    const executeStep = vi.fn(
+      async (_client: SDKClient, step: LiFiStepExtended) => {
+        step.execution = {
+          startedAt: Date.now(),
+          status: 'DONE',
+          actions: [],
+        }
+        return step
+      }
+    )
+    const tryExecuteBatchedSteps = vi.fn(async () => false)
+    const executor: StepExecutor = {
+      allowUserInteraction: true,
+      allowExecution: true,
+      setInteraction: (): void => {},
+      executeStep,
+    }
+    const client = {
+      providers: [
+        {
+          isAddress: (): boolean => true,
+          getStepExecutor: async (): Promise<StepExecutor> => executor,
+          tryExecuteBatchedSteps,
+        },
+      ],
+    } as unknown as SDKClient
+
+    const route = {
+      id: 'route-batch-test',
+      steps: [
+        {
+          id: 'approve',
+          tool: 'some-dex',
+          action: { fromAddress: '0xabc', fromChainId: 1, toChainId: 1 },
+          transactionRequest: { data: '0xapprove', to: '0xtoken' },
+        },
+        {
+          id: 'execute',
+          tool: 'some-dex',
+          action: { fromAddress: '0xabc', fromChainId: 1, toChainId: 1 },
+          transactionRequest: { data: '0xexecute', to: '0xrouter' },
+        },
+      ],
+    } as unknown as RouteExtended
+
+    await executeRoute(client, route)
+
+    expect(tryExecuteBatchedSteps).toHaveBeenCalledTimes(1)
+    expect(executeStep).toHaveBeenCalledTimes(2)
+  })
+  const buildBatchRoute = (
+    steps: Array<Partial<LiFiStepExtended>> = [{}, {}]
+  ): RouteExtended =>
+    ({
+      id: 'route-batch-test',
+      steps: steps.map((overrides, index) => ({
+        id: index === steps.length - 1 ? 'execute' : `approve-${index}`,
+        tool: 'some-dex',
+        action: { fromAddress: '0xabc', fromChainId: 1, toChainId: 1 },
+        transactionRequest: { data: `0x0${index}`, to: '0xrouter' },
+        ...overrides,
+      })),
+    }) as unknown as RouteExtended
+
+  const buildBatchClient = (
+    executor: StepExecutor,
+    tryExecuteBatchedSteps: Mock
+  ): SDKClient =>
+    ({
+      providers: [
+        {
+          isAddress: (): boolean => true,
+          getStepExecutor: async (): Promise<StepExecutor> => executor,
+          tryExecuteBatchedSteps,
+        },
+      ],
+    }) as unknown as SDKClient
+
+  const doneExecuteStep = (): Mock =>
+    vi.fn(async (_client: SDKClient, step: LiFiStepExtended) => {
+      step.execution = { startedAt: Date.now(), status: 'DONE', actions: [] }
+      return step
+    })
+
+  it('runs every step with the replay parameters after the wallet rejects the 7702 upgrade', async () => {
+    const executeStep = doneExecuteStep()
+    const tryExecuteBatchedSteps = vi.fn(async () => {
+      throw new ExecuteStepRetryError('upgrade rejected', {
+        atomicityNotReady: true,
+      })
+    })
+    const executor: StepExecutor = {
+      allowUserInteraction: true,
+      allowExecution: true,
+      setInteraction: (): void => {},
+      executeStep,
+    }
+
+    await executeRoute(
+      buildBatchClient(executor, tryExecuteBatchedSteps),
+      buildBatchRoute()
+    )
+
+    expect(tryExecuteBatchedSteps).toHaveBeenCalledTimes(1)
+    expect(executeStep).toHaveBeenCalledTimes(2)
+    for (const call of executeStep.mock.calls) {
+      expect(call[2]).toEqual({ atomicityNotReady: true })
+    }
+  })
+
+  it('stops the route when the batch paused before the wallet prompt', async () => {
+    const executeStep = vi.fn()
+    const tryExecuteBatchedSteps = vi.fn(
+      async ({ steps }: { steps: LiFiStepExtended[] }) => {
+        for (const step of steps) {
+          step.execution = {
+            startedAt: Date.now(),
+            status: 'ACTION_REQUIRED',
+            actions: [],
+          }
+        }
+        return true
+      }
+    )
+    const executor: StepExecutor = {
+      allowUserInteraction: false,
+      allowExecution: true,
+      setInteraction: (settings?: InteractionSettings): void => {
+        executor.allowExecution = settings?.allowExecution ?? true
+      },
+      executeStep,
+    }
+
+    const result = await executeRoute(
+      buildBatchClient(executor, tryExecuteBatchedSteps),
+      buildBatchRoute()
+    )
+
+    expect(executeStep).not.toHaveBeenCalled()
+    expect(executor.allowExecution).toBe(false)
+    expect(executionState.get('route-batch-test')).toBeUndefined()
+    expect(
+      result.steps.every((s) => s.execution?.status === 'ACTION_REQUIRED')
+    ).toBe(true)
+  })
+
+  it('does not try the batch when a step of the route is already DONE', async () => {
+    const executeStep = doneExecuteStep()
+    const tryExecuteBatchedSteps = vi.fn(async () => true)
+    const executor: StepExecutor = {
+      allowUserInteraction: true,
+      allowExecution: true,
+      setInteraction: (): void => {},
+      executeStep,
+    }
+
+    await executeRoute(
+      buildBatchClient(executor, tryExecuteBatchedSteps),
+      buildBatchRoute([
+        { execution: { startedAt: 1, status: 'DONE', actions: [] } },
+        {},
+        {},
+      ])
+    )
+
+    expect(tryExecuteBatchedSteps).not.toHaveBeenCalled()
+    expect(executeStep).toHaveBeenCalledTimes(2)
   })
 })
