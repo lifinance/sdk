@@ -1,5 +1,16 @@
 # @lifi/sdk-provider-ethereum
 
+## 4.6.0
+
+### Minor Changes
+
+- [#590](https://github.com/lifinance/sdk/pull/590) [`e989617`](https://github.com/lifinance/sdk/commit/e989617b8caaf28bbb654ded981d40e5b5bbd306) Thanks [@mmioana](https://github.com/mmioana)! - Add a `walletPaysGas` provider option (a boolean or a per-step function). Set it to `false` when a third-party paymaster pays gas, for example for an EIP-7702 delegated EOA, so the balance check skips gas costs.
+
+### Patch Changes
+
+- Updated dependencies [[`e989617`](https://github.com/lifinance/sdk/commit/e989617b8caaf28bbb654ded981d40e5b5bbd306)]:
+  - @lifi/sdk@4.17.0
+
 ## 4.5.0
 
 ### Minor Changes

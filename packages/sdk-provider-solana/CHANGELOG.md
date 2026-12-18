@@ -1,5 +1,13 @@
 # @lifi/sdk-provider-solana
 
+## 4.3.13
+
+### Patch Changes
+
+- [#590](https://github.com/lifinance/sdk/pull/590) [`e989617`](https://github.com/lifinance/sdk/commit/e989617b8caaf28bbb654ded981d40e5b5bbd306) Thanks [@mmioana](https://github.com/mmioana)! - Stop the balance check from asking for SOL that `svmSponsor` pays (gas and rent fees), so sponsored routes run from wallets that hold no SOL.
+- Updated dependencies [[`e989617`](https://github.com/lifinance/sdk/commit/e989617b8caaf28bbb654ded981d40e5b5bbd306)]:
+  - @lifi/sdk@4.17.0
+
 ## 4.3.12
 
 ### Patch Changes

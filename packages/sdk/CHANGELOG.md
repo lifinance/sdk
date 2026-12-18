@@ -1,5 +1,11 @@
 # @lifi/sdk
 
+## 4.17.0
+
+### Minor Changes
+
+- [#590](https://github.com/lifinance/sdk/pull/590) [`e989617`](https://github.com/lifinance/sdk/commit/e989617b8caaf28bbb654ded981d40e5b5bbd306) Thanks [@mmioana](https://github.com/mmioana)! - Add a `walletPaysNativeFees` option to the balance check, so providers can skip non-included native fees that a sponsor pays.
+
 ## 4.16.0
 
 ### Minor Changes
