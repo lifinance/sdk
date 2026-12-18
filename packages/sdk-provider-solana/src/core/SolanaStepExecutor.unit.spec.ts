@@ -1,5 +1,4 @@
 import {
-  CheckBalanceTask,
   LiFiErrorCode,
   PrepareTransactionTask,
   type TaskPipeline,
@@ -9,6 +8,7 @@ import {
 import type { Wallet } from '@wallet-standard/base'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { SolanaStepExecutor } from './SolanaStepExecutor.js'
+import { SolanaCheckBalanceTask } from './tasks/SolanaCheckBalanceTask.js'
 import { SolanaSignAndExecuteTask } from './tasks/SolanaSignAndExecuteTask.js'
 import { SolanaWaitForTransactionTask } from './tasks/SolanaWaitForTransactionTask.js'
 
@@ -76,9 +76,9 @@ describe('SolanaStepExecutor', () => {
   })
 
   describe('createPipeline', () => {
-    it('starts from CheckBalanceTask on a fresh run', () => {
+    it('starts from SolanaCheckBalanceTask on a fresh run', () => {
       expect(taskNames(makeExecutor(), contextWith())[0]).toBe(
-        CheckBalanceTask.name
+        SolanaCheckBalanceTask.name
       )
     })
 
@@ -94,7 +94,7 @@ describe('SolanaStepExecutor', () => {
     it('resumes at the Solana wait, and never signs or fetches a new quote, while the transaction may still land', () => {
       // JUMEMB-79: a same-chain swap stays PENDING with its signature until
       // the LI.FI status is DONE, so a reload in that window restarted at
-      // CheckBalanceTask, fetched a new quote and opened the wallet again.
+      // SolanaCheckBalanceTask, fetched a new quote and opened the wallet again.
       for (const action of [
         { type: 'SWAP', status: 'PENDING', txHash: 'sig' },
         { type: 'SWAP', status: 'PENDING', txHex: 'AA==' },
@@ -124,10 +124,10 @@ describe('SolanaStepExecutor', () => {
         ])
       )
 
-      expect(names[0]).toBe(CheckBalanceTask.name)
+      expect(names[0]).toBe(SolanaCheckBalanceTask.name)
       // "Try again" must reach the sign task: the whole pipeline runs.
       expect(names).toEqual([
-        CheckBalanceTask.name,
+        SolanaCheckBalanceTask.name,
         PrepareTransactionTask.name,
         'SolanaSignAndExecuteTask',
         'SolanaWaitForTransactionTask',
@@ -181,7 +181,9 @@ describe('SolanaStepExecutor', () => {
           contextWith([...actions], isBridgeExecution)
         )
 
-        expect(names[0], JSON.stringify(actions)).toBe(CheckBalanceTask.name)
+        expect(names[0], JSON.stringify(actions)).toBe(
+          SolanaCheckBalanceTask.name
+        )
       }
     })
   })
@@ -191,7 +193,7 @@ type TaskClass = abstract new (...args: never[]) => object
 
 // The order in which createPipeline builds the tasks.
 const SOLANA_TASKS: TaskClass[] = [
-  CheckBalanceTask,
+  SolanaCheckBalanceTask,
   PrepareTransactionTask,
   SolanaSignAndExecuteTask,
   SolanaWaitForTransactionTask,
@@ -243,9 +245,9 @@ describe('SolanaStepExecutor.createPipeline when every task class has the same n
     )
   })
 
-  it('starts at CheckBalanceTask on a fresh run', () => {
+  it('starts at SolanaCheckBalanceTask on a fresh run', () => {
     expect(taskClasses(makeExecutor().createPipeline(contextWith()))).toEqual(
-      tasksFrom(CheckBalanceTask)
+      tasksFrom(SolanaCheckBalanceTask)
     )
   })
 
