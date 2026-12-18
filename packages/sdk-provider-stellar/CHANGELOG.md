@@ -1,5 +1,12 @@
 # @lifi/sdk-provider-stellar
 
+## 4.3.15
+
+### Patch Changes
+
+- Updated dependencies [[`e989617`](https://github.com/lifinance/sdk/commit/e989617b8caaf28bbb654ded981d40e5b5bbd306)]:
+  - @lifi/sdk@4.17.0
+
 ## 4.3.14
 
 ### Patch Changes

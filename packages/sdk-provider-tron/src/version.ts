@@ -1,2 +1,2 @@
 export const name = '@lifi/sdk-provider-tron'
-export const version = '4.1.14'
+export const version = '4.1.15'
