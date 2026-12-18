@@ -29,6 +29,14 @@ export type CheckBalanceOptions = {
    * verified. Defaults to `true` (strict, today's behavior).
    */
   walletPaysGas?: boolean
+  /**
+   * Set to `false` when a sponsor also pays the non-included fees in the
+   * source chain's native token (e.g. Solana `svmSponsor`, which pays rent
+   * for new accounts). Those fee lines are excluded from the check;
+   * non-included fees in any other token are still verified. Defaults to
+   * `true`.
+   */
+  walletPaysNativeFees?: boolean
 }
 
 /**
@@ -56,6 +64,7 @@ export const checkBalance = async (
   const fromChain = await client.getChainById(fromChainId)
   const walletPaysGas =
     (options.walletPaysGas ?? true) && !fromChain.nonStandardNativeDecimals
+  const walletPaysNativeFees = options.walletPaysNativeFees ?? true
   const requirements = new Map<string, Requirement>()
   const add = (token: Token, amount: bigint, bucket: Bucket): void => {
     if (token.chainId !== fromChainId || amount === 0n) {
@@ -83,9 +92,18 @@ export const checkBalance = async (
   }
   for (const fee of step.estimate?.feeCosts ?? []) {
     // Included fees are already part of fromAmount — don't count twice.
-    if (!fee.included) {
-      add(fee.token, BigInt(fee.amount), 'fee')
+    if (fee.included) {
+      continue
     }
+    // A sponsor pays the native fees (e.g. rent); other tokens stay counted.
+    if (
+      !walletPaysNativeFees &&
+      fee.token.address.toLowerCase() ===
+        fromChain.nativeToken.address.toLowerCase()
+    ) {
+      continue
+    }
+    add(fee.token, BigInt(fee.amount), 'fee')
   }
 
   const reservedOverhead = (r: Requirement): bigint =>

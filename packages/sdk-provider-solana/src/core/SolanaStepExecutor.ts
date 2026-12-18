@@ -1,6 +1,5 @@
 import {
   BaseStepExecutor,
-  CheckBalanceTask,
   type ExecutionAction,
   hasOpenTransaction,
   LiFiErrorCode,
@@ -18,6 +17,7 @@ import type {
   SolanaStepExecutorContext,
   SolanaStepExecutorOptions,
 } from '../types.js'
+import { SolanaCheckBalanceTask } from './tasks/SolanaCheckBalanceTask.js'
 import { SolanaSignAndExecuteTask } from './tasks/SolanaSignAndExecuteTask.js'
 import { SolanaWaitForTransactionTask } from './tasks/SolanaWaitForTransactionTask.js'
 
@@ -71,7 +71,7 @@ export class SolanaStepExecutor extends BaseStepExecutor {
     const { step, isBridgeExecution } = context
 
     const tasks = [
-      new CheckBalanceTask(),
+      new SolanaCheckBalanceTask(),
       new PrepareTransactionTask(),
       new SolanaSignAndExecuteTask(),
       new SolanaWaitForTransactionTask(),
@@ -88,7 +88,7 @@ export class SolanaStepExecutor extends BaseStepExecutor {
     // Three-way, as Stellar and Bitcoin do. An open transaction - a broadcast
     // signature, or signed bytes that may have been sent - resumes at the
     // wait task, which looks it up and resends the same bytes. Starting at
-    // CheckBalanceTask would fetch a new quote and sign a second transaction
+    // SolanaCheckBalanceTask would fetch a new quote and sign a second transaction
     // while the first can still land. A same-chain swap stays PENDING with
     // its signature until the LI.FI status is DONE, so this is the common
     // reload.
@@ -96,7 +96,7 @@ export class SolanaStepExecutor extends BaseStepExecutor {
       ? swapOrBridgeAction?.status === 'DONE'
         ? WaitForTransactionStatusTask
         : SolanaWaitForTransactionTask
-      : CheckBalanceTask
+      : SolanaCheckBalanceTask
 
     // Compare classes, not names: a minifier can give two task classes the
     // same name.

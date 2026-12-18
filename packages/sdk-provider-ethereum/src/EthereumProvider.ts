@@ -51,6 +51,7 @@ export function EthereumProvider(
         client: walletClient,
         switchChain: _options.switchChain,
         disableMessageSigning: _options.disableMessageSigning,
+        walletPaysGas: _options.walletPaysGas,
         routeId: options.routeId,
         executionOptions: {
           ...options.executionOptions,

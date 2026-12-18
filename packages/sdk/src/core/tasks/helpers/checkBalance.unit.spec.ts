@@ -81,6 +81,7 @@ const buildClient = (
     getProvider: () => provider,
     getChainById: vi.fn(async (chainId: number) => ({
       id: chainId,
+      nativeToken: NATIVE_ETH,
       nonStandardNativeDecimals: chainOverrides.nonStandardNativeDecimals,
     })),
   } as unknown as SDKClient
@@ -543,6 +544,96 @@ describe('checkBalance — smart-contract wallet / relayed (walletPaysGas=false)
       code: LiFiErrorCode.BalanceError,
       message: 'The balance is too low.',
     })
+  })
+})
+
+describe('checkBalance — sponsored native fees (walletPaysNativeFees=false)', () => {
+  const nativeGas = {
+    type: 'SUM',
+    price: '0',
+    estimate: '0',
+    limit: '0',
+    amount: '135000000000000',
+    amountUSD: '0',
+    token: NATIVE_ETH,
+  }
+  const nativeRent = {
+    name: 'Rent Exemption Deposit',
+    description: '',
+    percentage: '0',
+    token: NATIVE_ETH,
+    amount: '754475000000000',
+    amountUSD: '0',
+    included: false,
+  }
+
+  it('passes with zero native balance when gas and native fees are sponsored', async () => {
+    const step = buildStep()
+    step.estimate!.gasCosts = [nativeGas] as any
+    step.estimate!.feeCosts = [nativeRent]
+    const { client, getBalance } = buildClient([
+      {
+        [USDC.address.toLowerCase()]: 2_138_000n,
+        [NATIVE_ETH.address.toLowerCase()]: 0n,
+      },
+    ])
+    await expect(
+      checkBalance(client, WALLET, step, {
+        walletPaysGas: false,
+        walletPaysNativeFees: false,
+      })
+    ).resolves.toBeUndefined()
+    const tokensQueried = (getBalance.mock.calls[0][2] as Token[]).map(
+      (t) => t.address
+    )
+    expect(tokensQueried).toEqual([USDC.address])
+  })
+
+  it('still counts non-included fees in a non-native token', async () => {
+    const step = buildStep()
+    step.estimate!.feeCosts = [
+      nativeRent,
+      { ...nativeRent, name: 'bridge fee', token: USDC, amount: '500000' },
+    ]
+    // 1 USDC source + 0.5 USDC fee, wallet holds 1.2 USDC.
+    const { client } = buildClient([
+      { [USDC.address.toLowerCase()]: 1_200_000n },
+    ])
+    await expect(
+      checkBalance(client, WALLET, step, { walletPaysNativeFees: false })
+    ).rejects.toMatchObject({
+      code: LiFiErrorCode.BalanceError,
+      message: 'The balance is too low.',
+    })
+  })
+
+  it('still counts native gas when only native fees are sponsored', async () => {
+    const step = buildStep()
+    step.estimate!.gasCosts = [nativeGas] as any
+    step.estimate!.feeCosts = [nativeRent]
+    const { client } = buildClient([
+      {
+        [USDC.address.toLowerCase()]: 2_138_000n,
+        [NATIVE_ETH.address.toLowerCase()]: 0n,
+      },
+    ])
+    await expect(
+      checkBalance(client, WALLET, step, { walletPaysNativeFees: false })
+    ).rejects.toMatchObject({ code: LiFiErrorCode.BalanceError })
+  })
+
+  it('default (walletPaysNativeFees omitted) still counts native fees', async () => {
+    const step = buildStep()
+    step.estimate!.feeCosts = [nativeRent]
+    const { client } = buildClient([
+      {
+        [USDC.address.toLowerCase()]: 2_138_000n,
+        [NATIVE_ETH.address.toLowerCase()]: 0n,
+      },
+    ])
+    await expect(
+      checkBalance(client, WALLET, step, { walletPaysGas: false })
+    ).rejects.toMatchObject({ code: LiFiErrorCode.BalanceError })
   })
 })
 
