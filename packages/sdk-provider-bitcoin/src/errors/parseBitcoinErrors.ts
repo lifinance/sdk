@@ -89,5 +89,12 @@ const handleSpecificErrors = (e: any) => {
     )
   }
 
+  if (
+    typeof e.message === 'string' &&
+    e.message.trim() === 'User rejected the request'
+  ) {
+    return new TransactionError(LiFiErrorCode.SignatureRejected, e.message, e)
+  }
+
   return new UnknownError(e.message || ErrorMessage.UnknownError, e)
 }
