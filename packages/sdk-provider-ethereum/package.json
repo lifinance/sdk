@@ -45,6 +45,7 @@
   },
   "dependencies": {
     "@lifi/sdk": "workspace:*",
+    "bech32": "^2.0.0",
     "viem": "^2.58.8"
   },
   "devDependencies": {

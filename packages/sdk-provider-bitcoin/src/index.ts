@@ -1,3 +1,5 @@
 export { BitcoinProvider } from './BitcoinProvider.js'
+export { signMaxySellPayment } from './signMaxySellPayment.js'
 export type { BitcoinProviderOptions, BitcoinSDKProvider } from './types.js'
 export { isBitcoinProvider } from './types.js'
+export { assertMaxySellOutputs } from './utils/assertMaxySellOutputs.js'

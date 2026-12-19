@@ -18,6 +18,19 @@ export { getTokenBalancesByChain } from './actions/getTokenBalancesByChain.js'
 export { getTokens } from './actions/getTokens.js'
 export { getTools } from './actions/getTools.js'
 export { getTransactionHistory } from './actions/getTransactionHistory.js'
+export {
+  prepareMaxySell,
+  submitMaxySell,
+  getMaxySellOrder,
+  getMaxySellPrice,
+  MaxySellRequestError,
+  type MaxySellPrice,
+  type MaxySellPriceRequest,
+  type MaxySellRequest,
+  type MaxySellReference,
+  type MaxySellQuote,
+  type MaxySellOrder,
+} from './actions/maxySell.js'
 export { actions } from './actions/index.js'
 export { patchContractCalls } from './actions/patchContractCalls.js'
 export { relayTransaction } from './actions/relayTransaction.js'
