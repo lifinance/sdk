@@ -1,5 +1,11 @@
 # @lifi/sdk-provider-ethereum
 
+## 4.6.1
+
+### Patch Changes
+
+- [#592](https://github.com/lifinance/sdk/pull/592) [`5c3823b`](https://github.com/lifinance/sdk/commit/5c3823be2ad349f27dc52d501e05dab63f835a2f) Thanks [@mmioana](https://github.com/mmioana)! - When the wallet refuses a send because it is on another chain (for example "Chain ID must match the dApp selected network" from MetaMask Connect, or viem's `ChainMismatchError`), the step now fails with `ChainSwitchError` and a clear message, not `UnknownError`.
+
 ## 4.6.0
 
 ### Minor Changes
