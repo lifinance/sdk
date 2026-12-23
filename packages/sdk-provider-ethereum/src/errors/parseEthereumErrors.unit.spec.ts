@@ -13,7 +13,10 @@ import {
 } from '@lifi/sdk'
 import {
   AtomicReadyWalletRejectedUpgradeError,
+  ChainMismatchError,
+  InvalidParamsRpcError,
   SwitchChainError,
+  TransactionExecutionError,
   UnknownBundleIdError,
   UserRejectedRequestError,
 } from 'viem'
@@ -418,6 +421,88 @@ describe('parseEVMStepErrors', () => {
       assertSDKError(parsedError)
       expect(parsedError.code).toBe(code)
       expect(parsedError.cause?.cause).toBe(error)
+    })
+  })
+
+  describe('when the wallet refuses the send because it is on another chain', () => {
+    // The cause chain Sentry shows for JUMPER-FRONT-8Z.
+    const metaMaskConnectError = () =>
+      new TransactionExecutionError(
+        new InvalidParamsRpcError(
+          new Error(
+            'Chain ID must match the dApp selected network: Got 0x1, expected 0xa4b1'
+          )
+        ),
+        {} as any
+      )
+
+    it.each([
+      {
+        kind: 'the MetaMask Connect error inside a TransactionExecutionError',
+        error: metaMaskConnectError(),
+      },
+      {
+        kind: 'the raw MetaMask Connect error',
+        error: new Error(
+          'Chain ID must match the dApp selected network: Got 0x1, expected 0xa4b1'
+        ),
+      },
+      {
+        kind: 'a viem ChainMismatchError',
+        error: new ChainMismatchError({
+          chain: { id: 5042, name: 'Arc' } as any,
+          currentChainId: 4663,
+        }),
+      },
+    ])(
+      'should give ChainSwitchError with a clear message for $kind',
+      async ({ error }) => {
+        const step = buildStepObject({ includingExecution: true })
+
+        const parsedError = await parseEthereumErrors(error, step)
+
+        assertSDKError(parsedError)
+        expect(parsedError.code).toBe(LiFiErrorCode.ChainSwitchError)
+        expect(parsedError.cause?.message).toContain(
+          `The wallet is not on the chain of this step (chain id ${step.action.fromChainId})`
+        )
+        expect(parsedError.cause?.cause).toBe(error)
+      }
+    )
+
+    it.each([
+      {
+        kind: 'a 4001 rejection',
+        error: Object.assign(
+          new Error('Chain ID must match the dApp selected network'),
+          { code: 4001 }
+        ),
+      },
+      {
+        kind: 'a Safe -32000 rejection',
+        error: Object.assign(new Error('User rejected transaction'), {
+          cause: Object.assign(
+            new Error('Chain ID must match the dApp selected network'),
+            { code: -32000 }
+          ),
+        }),
+      },
+    ])('should still give SignatureRejected for $kind', async ({ error }) => {
+      const step = buildStepObject({ includingExecution: true })
+
+      const parsedError = await parseEthereumErrors(error, step)
+
+      assertSDKError(parsedError)
+      expect(parsedError.code).toBe(LiFiErrorCode.SignatureRejected)
+    })
+
+    it('should not match an unrelated error', async () => {
+      const parsedError = await parseEthereumErrors(
+        new Error('execution reverted')
+      )
+
+      assertSDKError(parsedError)
+      expect(parsedError.code).not.toBe(LiFiErrorCode.ChainSwitchError)
     })
   })
 })
