@@ -173,4 +173,13 @@ describe('parseBitcoinErrors', () => {
     expect(parsedError).toBeInstanceOf(SDKError)
     expect(parsedError.cause).toBeInstanceOf(UnknownError)
   })
+
+  it('maps a plain "User rejected the request" message to SignatureRejected', async () => {
+    const error = new Error('User rejected the request')
+
+    const parsedError = await parseBitcoinErrors(error)
+
+    expect(parsedError.cause).toBeInstanceOf(TransactionError)
+    expect(parsedError.cause.code).toBe(LiFiErrorCode.SignatureRejected)
+  })
 })
