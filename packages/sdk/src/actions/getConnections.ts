@@ -34,7 +34,21 @@ export const getConnections = async (
   if (toToken) {
     url.searchParams.append('toToken', toToken)
   }
+  const connectionRequestScalarParams: Array<keyof ConnectionsRequest> = [
+    'allowSwitchChain',
+    'allowDestinationCall',
+  ]
+  for (const parameter of connectionRequestScalarParams) {
+    const value = connectionRequest[parameter]
+    if (value !== undefined && value !== null) {
+      url.searchParams.append(parameter, String(value))
+    }
+  }
+
   const connectionRequestArrayParams: Array<keyof ConnectionsRequest> = [
+    'chainTypes',
+    'allowProtocols',
+    'denyProtocols',
     'allowBridges',
     'denyBridges',
     'preferBridges',

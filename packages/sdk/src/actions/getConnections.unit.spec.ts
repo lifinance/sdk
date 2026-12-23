@@ -42,4 +42,31 @@ describe('getConnections', () => {
     expect((mockedFetch.mock.calls[0][1] as URL).href).toEqual(generatedURL)
     expect(mockedFetch).toHaveBeenCalledOnce()
   })
+
+  it('includes chain and routing filters in the query string', async () => {
+    server.use(
+      http.get(`${client.config.apiUrl}/connections`, async () =>
+        HttpResponse.json({ connections: [] })
+      )
+    )
+
+    const connectionRequest: ConnectionsRequest = {
+      fromChain: ChainId.ETH,
+      toChain: ChainId.SOL,
+      chainTypes: ['EVM'] as ConnectionsRequest['chainTypes'],
+      allowSwitchChain: false,
+      allowDestinationCall: false,
+      allowProtocols: ['uniswap'],
+    }
+
+    await getConnections(client, connectionRequest)
+
+    const href = (
+      mockedFetch.mock.calls[mockedFetch.mock.calls.length - 1][1] as URL
+    ).href
+    expect(href).toContain('chainTypes=EVM')
+    expect(href).toContain('allowSwitchChain=false')
+    expect(href).toContain('allowDestinationCall=false')
+    expect(href).toContain('allowProtocols=uniswap')
+  })
 })
