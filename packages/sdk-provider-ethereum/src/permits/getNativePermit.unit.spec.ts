@@ -162,6 +162,10 @@ describe('getNativePermit EIP-5267 fields bitmap', () => {
         result: ['0x0d', 'Uniswap', '', 1n, TOKEN, zeroHash, []],
       },
       {
+        status: 'failure',
+        error: new Error('no permitNonces'),
+      },
+      {
         status: 'success',
         result: 7n,
       },
@@ -189,6 +193,7 @@ describe('getNativePermit EIP-5267 fields bitmap', () => {
     vi.mocked(getMulticallAddress).mockResolvedValue(undefined)
     vi.mocked(getActionWithFallback)
       .mockResolvedValueOnce(['0x0d', 'Uniswap', '', 1n, TOKEN, zeroHash, []])
+      .mockRejectedValueOnce(new Error('no permitNonces'))
       .mockResolvedValueOnce(3n)
 
     const permit = await getNativePermit({} as Client, {
@@ -231,6 +236,7 @@ describe('getNativePermit EIP-5267 domain validation', () => {
         status: 'success',
         result: [fields, 'Token', '1', chainId, TOKEN, salt, []],
       },
+      { status: 'failure', error: new Error('no permitNonces') },
       { status: 'success', result: 7n },
     ])
 
@@ -314,6 +320,7 @@ describe('getNativePermit EIP-5267 domain validation', () => {
         }),
       },
       { status: 'failure', error: new Error('no PERMIT_TYPEHASH') },
+      { status: 'failure', error: new Error('no permitNonces') },
       { status: 'success', result: 7n },
       { status: 'success', result: domain.version },
     ])
@@ -328,9 +335,11 @@ describe('getNativePermit EIP-5267 domain validation', () => {
     vi.mocked(getActionWithFallback)
       .mockResolvedValueOnce([
         { status: 'failure', error: new Error('no eip712Domain') },
+        { status: 'failure', error: new Error('no permitNonces') },
         { status: 'success', result: 7n },
       ])
       .mockRejectedValueOnce(new Error('no eip712Domain'))
+      .mockRejectedValueOnce(new Error('no permitNonces'))
       .mockResolvedValueOnce(7n)
       .mockResolvedValueOnce([
         { status: 'success', result: domain.name },
@@ -348,6 +357,7 @@ describe('getNativePermit EIP-5267 domain validation', () => {
           }),
         },
         { status: 'failure', error: new Error('no PERMIT_TYPEHASH') },
+        { status: 'failure', error: new Error('no permitNonces') },
         { status: 'success', result: 7n },
         { status: 'failure', error: new Error('no version') },
       ])
@@ -355,6 +365,102 @@ describe('getNativePermit EIP-5267 domain validation', () => {
     const permit = await getPermit()
 
     expect(permit?.domain).toEqual(domain)
+    expect(permit?.message.nonce).toBe('7')
+  })
+})
+
+describe('getNativePermit permit nonce', () => {
+  const MULTICALL: Address = '0xcA11bde05977b3631167028862bE2a173976CA11'
+  const VERSIONLESS_DOMAIN = {
+    name: 'Boo Finance Token',
+    chainId: 43114,
+    verifyingContract: TOKEN,
+  }
+  const VERSIONLESS_SEPARATOR = hashDomain({
+    domain: { ...VERSIONLESS_DOMAIN, chainId: 43114n },
+    types: {
+      EIP712Domain: [
+        { name: 'name', type: 'string' },
+        { name: 'chainId', type: 'uint256' },
+        { name: 'verifyingContract', type: 'address' },
+      ],
+    },
+  })
+
+  const getPermit = () =>
+    getNativePermit({} as Client, {
+      client: {} as SDKClient,
+      viemClient: {} as Client,
+      chainId: 43114,
+      tokenAddress: TOKEN,
+      spenderAddress: SPENDER,
+      amount: 100n,
+      ownerAddress: OWNER,
+    })
+
+  beforeEach(() => {
+    vi.resetAllMocks()
+    vi.mocked(canAccountUseNativePermits).mockResolvedValue(true)
+  })
+
+  it('uses permitNonces() when it differs from nonces() on a multicall', async () => {
+    vi.mocked(getMulticallAddress).mockResolvedValue(MULTICALL)
+    vi.mocked(getActionWithFallback)
+      .mockResolvedValueOnce([
+        { status: 'failure', error: new Error('no eip712Domain') },
+        { status: 'success', result: 1n },
+        { status: 'success', result: 0n },
+      ])
+      .mockRejectedValueOnce(new Error('no eip712Domain'))
+      .mockResolvedValueOnce(1n)
+      .mockResolvedValueOnce(0n)
+      .mockResolvedValueOnce([
+        { status: 'success', result: VERSIONLESS_DOMAIN.name },
+        { status: 'success', result: VERSIONLESS_SEPARATOR },
+        { status: 'failure', error: new Error('no PERMIT_TYPEHASH') },
+        { status: 'success', result: 1n },
+        { status: 'success', result: 0n },
+        { status: 'failure', error: new Error('no version') },
+      ])
+
+    const permit = await getPermit()
+
+    expect(permit?.domain).toEqual(VERSIONLESS_DOMAIN)
+    expect(permit?.message.nonce).toBe('1')
+  })
+
+  it('uses permitNonces() on the individual readContract fallback', async () => {
+    vi.mocked(getMulticallAddress).mockResolvedValue(undefined)
+    vi.mocked(getActionWithFallback)
+      .mockRejectedValueOnce(new Error('no eip712Domain'))
+      .mockRejectedValueOnce(new Error('no permitNonces'))
+      .mockResolvedValueOnce(0n)
+      .mockResolvedValueOnce(VERSIONLESS_DOMAIN.name)
+      .mockResolvedValueOnce(VERSIONLESS_SEPARATOR)
+      .mockRejectedValueOnce(new Error('no PERMIT_TYPEHASH'))
+      .mockResolvedValueOnce(1n)
+      .mockResolvedValueOnce(0n)
+      .mockRejectedValueOnce(new Error('no version'))
+
+    const permit = await getPermit()
+
+    expect(permit?.domain).toEqual(VERSIONLESS_DOMAIN)
+    expect(permit?.message.nonce).toBe('1')
+  })
+
+  it('keeps nonces() when the token has no permitNonces()', async () => {
+    vi.mocked(getMulticallAddress).mockResolvedValue(MULTICALL)
+    vi.mocked(getActionWithFallback).mockResolvedValueOnce([
+      {
+        status: 'success',
+        result: ['0x0f', 'Token', '1', 43114n, TOKEN, zeroHash, []],
+      },
+      { status: 'failure', error: new Error('no permitNonces') },
+      { status: 'success', result: 7n },
+    ])
+
+    const permit = await getPermit()
+
     expect(permit?.message.nonce).toBe('7')
   })
 })

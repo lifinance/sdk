@@ -187,7 +187,7 @@ describe('C7 — the SDK produces the Permit2 signature itself', () => {
 
     // `NATIVE_PERMIT` is announced to the consumer and then completed without
     // anything happening: the task starts, discovers the token has no EIP-2612
-    // support, and reports DONE. It also costs 14 contract reads to find that
+    // support, and reports DONE. It also costs 18 contract reads to find that
     // out, because `getActionWithFallback` retries every failed read on the
     // public client.
     expect(
@@ -197,6 +197,6 @@ describe('C7 — the SDK produces the Permit2 signature itself', () => {
           (e) =>
             e.functionName !== 'allowance' && e.functionName !== 'nextNonce'
         )
-    ).toHaveLength(14)
+    ).toHaveLength(18)
   })
 })
