@@ -118,6 +118,20 @@ describe('getStatus', () => {
         })
         expect(mockedFetch).toHaveBeenCalledTimes(1)
       })
+
+      it('omits undefined chain fields instead of sending the string "undefined"', async () => {
+        await getStatus(client, {
+          txHash,
+          fromChain: undefined,
+          toChain: null as unknown as number,
+          bridge: undefined,
+        })
+        const url = new URL(mockedFetch.mock.calls[0][1] as string)
+        expect(url.searchParams.get('txHash')).toBe(txHash)
+        expect(url.searchParams.has('fromChain')).toBe(false)
+        expect(url.searchParams.has('toChain')).toBe(false)
+        expect(url.searchParams.has('bridge')).toBe(false)
+      })
     })
   })
 })
