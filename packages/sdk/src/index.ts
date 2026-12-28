@@ -91,6 +91,7 @@ export type {
   AcceptExchangeRateUpdateHook,
   AcceptSlippageUpdateHook,
   AcceptSlippageUpdateHookParams,
+  BatchedStepsExecutionOptions,
   ContractCallParams,
   ContractTool,
   ExchangeRateUpdateParams,

@@ -184,6 +184,42 @@ describe('getStepTransaction', () => {
       expect(requestedUrl()).not.toContain('svmPriorityFeeLevel')
     })
 
+    it('sends no query string when no Solana route options are set', async () => {
+      await getStepTransaction(client, getSolanaStep())
+
+      expect(requestedUrl()).toBe(
+        `${client.config.apiUrl}/advanced/stepTransaction`
+      )
+    })
+
+    // react-native-url-polyfill and similar polyfills do not implement
+    // `URLSearchParams.size`.
+    it('forwards query params when URLSearchParams has no size', async () => {
+      class URLSearchParamsWithoutSize extends URLSearchParams {
+        override get size(): number {
+          return undefined as unknown as number
+        }
+      }
+      vi.stubGlobal('URLSearchParams', URLSearchParamsWithoutSize)
+      try {
+        const solanaClient = createClient({
+          integrator: 'lifi-sdk',
+          routeOptions: {
+            svmSponsor: 'sponsor-address',
+            svmPriorityFeeLevel: SVMPriorityFeeLevel.FAST,
+          },
+        })
+
+        await getStepTransaction(solanaClient, getSolanaStep())
+      } finally {
+        vi.unstubAllGlobals()
+      }
+
+      expect(requestedUrl()).toContain(
+        `/advanced/stepTransaction?svmSponsor=sponsor-address&svmPriorityFeeLevel=${SVMPriorityFeeLevel.FAST}`
+      )
+    })
+
     it('omits svmPriorityFeeLevel for non-Solana steps', async () => {
       const solanaClient = createClient({
         integrator: 'lifi-sdk',

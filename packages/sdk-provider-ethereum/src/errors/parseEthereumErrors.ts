@@ -100,6 +100,16 @@ const handleSpecificErrors = async (
   if (e.name === 'SwitchChainError') {
     return new ProviderError(LiFiErrorCode.ChainSwitchError, e.message, e)
   }
+  // The wallet refused the send because it is on another chain, for example
+  // a connector with a stale chain after the switch (JUMEMB-192).
+  if (isChainMismatchError(e)) {
+    const chainId = step?.action.fromChainId
+    return new ProviderError(
+      LiFiErrorCode.ChainSwitchError,
+      `The wallet is not on the chain of this step${chainId ? ` (chain id ${chainId})` : ''}. Switch the wallet to that chain and try again.`,
+      e
+    )
+  }
 
   /**
    * This error is specific to Smart Accounts and thrown when the user doesn't have enough gas to pay for the transaction.
@@ -155,4 +165,32 @@ export const isAtomicReadyWalletRejectedUpgradeError = (e: any): boolean => {
   const has7702ErrorCode = details?.includes('7702')
 
   return isTransactionError && (hasRejectedUpgrade || has7702ErrorCode)
+}
+
+const CHAIN_MISMATCH_MESSAGES = [
+  // MetaMask Connect: "Chain ID must match the dApp selected network: Got 0x1, expected 0xa4b1"
+  'chain id must match',
+  // viem ChainMismatchError: "The current chain of the wallet (id: 1) does not match the target chain for the transaction (id: 42161 – Arbitrum One)."
+  'does not match the target chain',
+]
+
+/**
+ * Whether the wallet refused a send because it is on another chain. Looks at
+ * the error and its causes: viem wraps the wallet error, for example
+ * `TransactionExecutionError` → `InvalidParamsRpcError` → `Error`.
+ */
+export const isChainMismatchError = (e: any): boolean => {
+  let current = e
+  for (let depth = 0; current && depth < 5; depth++) {
+    if (current.name === 'ChainMismatchError') {
+      return true
+    }
+    const text =
+      `${current.message ?? ''} ${current.details ?? ''}`.toLowerCase()
+    if (CHAIN_MISMATCH_MESSAGES.some((message) => text.includes(message))) {
+      return true
+    }
+    current = current.cause
+  }
+  return false
 }

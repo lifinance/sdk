@@ -197,6 +197,7 @@ describe('background execution, then a foreground resume', () => {
       fromChain: String(SOURCE_CHAIN_ID),
       fromAddress: WALLET_ADDRESS,
       toChain: String(SOURCE_CHAIN_ID),
+      toAddress: WALLET_ADDRESS,
       txHash: swap.hash,
       bridge: 'paraswap',
     })

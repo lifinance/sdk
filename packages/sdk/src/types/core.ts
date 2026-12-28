@@ -122,6 +122,15 @@ export interface SDKProvider {
     walletAddress: string,
     tokens: Token[]
   ): Promise<TokenAmount[]>
+  /**
+   * When present, `executeRoute` may ask the provider to run several pending
+   * steps as one wallet batch (EIP-5792). Return `true` when the provider
+   * handled the steps (success, pause, or failure); return `false` to fall
+   * back to per-step execution. Steps are mutated in place.
+   */
+  tryExecuteBatchedSteps?(
+    options: BatchedStepsExecutionOptions
+  ): Promise<boolean>
 }
 
 export interface SDKClient {
@@ -199,6 +208,20 @@ export interface RouteExtended extends Omit<Route, 'steps'> {
 
 export interface LiFiStepExtended extends LiFiStep {
   execution?: Execution
+}
+
+/**
+ * Options for {@link SDKProvider.tryExecuteBatchedSteps}. The `stepExecutor`
+ * is the one already registered on the active route execution so stop /
+ * background flags apply to the batch.
+ */
+export interface BatchedStepsExecutionOptions {
+  client: SDKClient
+  routeId: string
+  steps: LiFiStepExtended[]
+  stepExecutor: StepExecutor
+  executionOptions?: ExecutionOptions
+  signal?: AbortSignal
 }
 
 export type StepExtended = Step & {

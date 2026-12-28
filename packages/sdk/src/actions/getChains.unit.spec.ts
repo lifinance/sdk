@@ -19,6 +19,14 @@ describe('getChains', () => {
       expect(chains[0]?.id).toEqual(1)
       expect(mockedFetch).toHaveBeenCalledTimes(1)
     })
+
+    it('does not mutate frozen caller params', async () => {
+      const params = Object.freeze({ chainTypes: undefined })
+
+      await getChains(client, params)
+
+      expect('chainTypes' in params).toBe(true)
+    })
   })
 
   // Requests are deduplicated while in flight. Two clients on different API

@@ -72,32 +72,38 @@ export async function getQuote(
     )
   }
 
-  // apply defaults
-  params.integrator ??= client.config.integrator
-  params.order ??= client.config.routeOptions?.order
-  params.slippage ??= client.config.routeOptions?.slippage
-  params.referrer ??= client.config.routeOptions?.referrer
-  params.fee ??= client.config.routeOptions?.fee
-  params.allowBridges ??= client.config.routeOptions?.bridges?.allow
-  params.denyBridges ??= client.config.routeOptions?.bridges?.deny
-  params.preferBridges ??= client.config.routeOptions?.bridges?.prefer
-  params.allowExchanges ??= client.config.routeOptions?.exchanges?.allow
-  params.denyExchanges ??= client.config.routeOptions?.exchanges?.deny
-  params.preferExchanges ??= client.config.routeOptions?.exchanges?.prefer
+  // apply defaults without mutating caller params
+  const queryParams: Record<string, unknown> = {
+    ...params,
+    integrator: params.integrator ?? client.config.integrator,
+    order: params.order ?? client.config.routeOptions?.order,
+    slippage: params.slippage ?? client.config.routeOptions?.slippage,
+    referrer: params.referrer ?? client.config.routeOptions?.referrer,
+    fee: params.fee ?? client.config.routeOptions?.fee,
+    allowBridges:
+      params.allowBridges ?? client.config.routeOptions?.bridges?.allow,
+    denyBridges:
+      params.denyBridges ?? client.config.routeOptions?.bridges?.deny,
+    preferBridges:
+      params.preferBridges ?? client.config.routeOptions?.bridges?.prefer,
+    allowExchanges:
+      params.allowExchanges ?? client.config.routeOptions?.exchanges?.allow,
+    denyExchanges:
+      params.denyExchanges ?? client.config.routeOptions?.exchanges?.deny,
+    preferExchanges:
+      params.preferExchanges ?? client.config.routeOptions?.exchanges?.prefer,
+  }
 
-  for (const key of Object.keys(params)) {
-    if (
-      params[key as keyof QuoteRequest] === undefined ||
-      params[key as keyof QuoteRequest] === null
-    ) {
-      delete params[key as keyof QuoteRequest]
+  for (const key of Object.keys(queryParams)) {
+    if (queryParams[key] === undefined || queryParams[key] === null) {
+      delete queryParams[key]
     }
   }
 
   return await request<LiFiStep>(
     client.config,
     `${client.config.apiUrl}/${isFromAmountRequest ? 'quote' : 'quote/toAmount'}?${toQueryString(
-      params as Record<string, unknown>
+      queryParams
     )}`,
     {
       signal: options?.signal,

@@ -25,17 +25,40 @@ export interface EthereumProviderOptions {
   fallbackTransportConfig?: FallbackTransportConfig
   safeApiKey?: string
   disableMessageSigning?: boolean
+  /**
+   * Set to `false` when a third party pays the wallet's gas, e.g. a
+   * paymaster and relayer for an EIP-7702 delegated EOA. The balance check
+   * then skips the step's gas costs; the source amount and non-included
+   * native fees (`msg.value`) are still checked. A function decides per
+   * step. Leave unset to keep the default detection (gasless steps,
+   * smart-contract wallets).
+   */
+  walletPaysGas?: WalletPaysGas
 }
+
+/** Whether the wallet pays gas for a step: see {@link EthereumProviderOptions.walletPaysGas}. */
+export type WalletPaysGas =
+  | boolean
+  | ((step: LiFiStep) => boolean | Promise<boolean>)
 
 export interface EthereumTaskContext {
   disableMessageSigning: boolean
+  /** From {@link EthereumProviderOptions.walletPaysGas}. */
+  walletPaysGas?: WalletPaysGas
   transactionRequest?: TransactionParameters
   executionStrategy?: TransactionMethodType
   calls: Call[]
   signedTypedData: SignedTypedData[]
   hasMatchingPermit?: boolean
   hasAllowance?: boolean
+  /** The allowance covers `fromAmount`. */
   hasSufficientAllowance?: boolean
+  /**
+   * The allowance is below what the step asks to approve, which can exceed
+   * `fromAmount` (`estimate.approvalAmount`). Only the reset and set allowance
+   * tasks read it.
+   */
+  needsAllowanceTopUp?: boolean
   /**
    * The spender `EthereumCheckAllowanceTask` checked the allowance against. The
    * other allowance tasks approve the same one. Prepare compares it with the

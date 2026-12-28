@@ -1,5 +1,45 @@
 # @lifi/sdk
 
+## 4.17.0
+
+### Minor Changes
+
+- [#590](https://github.com/lifinance/sdk/pull/590) [`e989617`](https://github.com/lifinance/sdk/commit/e989617b8caaf28bbb654ded981d40e5b5bbd306) Thanks [@mmioana](https://github.com/mmioana)! - Add a `walletPaysNativeFees` option to the balance check, so providers can skip non-included native fees that a sponsor pays.
+
+## 4.16.0
+
+### Minor Changes
+
+- [#585](https://github.com/lifinance/sdk/pull/585) [`d83edff`](https://github.com/lifinance/sdk/commit/d83edff0fedb9632ebdc2d7b2b84911a51592e75) Thanks [@mmioana](https://github.com/mmioana)! - Send the remaining steps of a same-chain route in one EIP-5792 `wallet_sendCalls` when the wallet supports atomic batching and every step carries its own transaction. Providers can opt in through the new optional `SDKProvider.tryExecuteBatchedSteps`.
+
+### Patch Changes
+
+- [#588](https://github.com/lifinance/sdk/pull/588) [`6949966`](https://github.com/lifinance/sdk/commit/694996649d908a73f093c0111f8aef5897653515) Thanks [@maxklenk](https://github.com/maxklenk)! - Keep `svmSponsor`, `jitoBundle` and `svmPriorityFeeLevel` on step transaction requests in environments whose `URLSearchParams` lacks `size`, such as React Native with `react-native-url-polyfill`.
+
+- [#586](https://github.com/lifinance/sdk/pull/586) [`4bcfa9f`](https://github.com/lifinance/sdk/commit/4bcfa9f67e262be37df76251b5958ee75b27a6b6) Thanks [@Kayanski](https://github.com/Kayanski)! - Send the step's `toAddress` in the status request, so a swap paid to another wallet reports the amount that wallet received.
+
+## 4.15.0
+
+### Minor Changes
+
+- [#560](https://github.com/lifinance/sdk/pull/560) [`0466aa7`](https://github.com/lifinance/sdk/commit/0466aa7cfb06bfa7b49db7e475f4301f780799a9) Thanks [@Kayanski](https://github.com/Kayanski)! - Honor an optional `estimate.approvalAmount` from the API: outside the Permit2 flow, it sets both the allowance a step requires on `approvalAddress` and the amount approved. Steps without it keep using `fromAmount`.
+  
+  `@lifi/sdk` now depends on `@lifi/types` ^20.5.0, which adds `Estimate.approvalAmount`. Note for apps that use the re-exported types: since `@lifi/types` 20.0.0, `SmartDepositsStatus` may carry neither a `deposit` nor a `refund` block.
+
+### Patch Changes
+
+- [#574](https://github.com/lifinance/sdk/pull/574) [`375a34e`](https://github.com/lifinance/sdk/commit/375a34e5ec5f3dcd5c945163abe7aa8ffe92bb8e) Thanks [@philippzentner](https://github.com/philippzentner)! - Avoid mutating caller `options` in `request()` and caller `params` in `getChains`, `getTokens`, `getTools`, `getQuote`, `getRoutes`, and `getContractCallsQuote`, and normalize `Headers` instances and tuple arrays when merging request headers. Because headers now go through `new Headers()`, `requestInterceptor` receives them as a plain object with lower-cased names.
+
+- [#578](https://github.com/lifinance/sdk/pull/578) [`4612bf0`](https://github.com/lifinance/sdk/commit/4612bf0fb2f1ffbced490f5d7b66cc3f9ade05a0) Thanks [@philippzentner](https://github.com/philippzentner)! - Use SemVer comparison instead of lexicographic string comparison in `checkPackageUpdates`, check `response.ok`, and add a 5s request timeout.
+
+- [#573](https://github.com/lifinance/sdk/pull/573) [`4b635af`](https://github.com/lifinance/sdk/commit/4b635afd726d4cab53cf1119f01787b597a1c0b0) Thanks [@philippzentner](https://github.com/philippzentner)! - Guard `window.localStorage` access in `createDefaultStorage` and `LocalStorageAdapter` against `SecurityError` and `QuotaExceededError`, falling back to `InMemoryStorage`. `LocalStorageAdapter.set` no longer throws on `QuotaExceededError`: the write falls back to memory and a one-time warning is logged.
+
+## 4.14.0
+
+### Minor Changes
+
+- [#535](https://github.com/lifinance/sdk/pull/535) [`09fa8a3`](https://github.com/lifinance/sdk/commit/09fa8a35f30fe67f136cd6d6c7bd32c23f1b8c1f) Thanks [@glarov95](https://github.com/glarov95)! - `getStatus` accepts a Smart Deposits `{ depositAddress, fromChain }` lookup and returns `SmartDepositsStatusResponse` for it.
+
 ## 4.13.0
 
 ### Minor Changes

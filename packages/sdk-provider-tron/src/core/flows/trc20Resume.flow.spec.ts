@@ -155,6 +155,7 @@ describe('Tron TRC-20 swap resume after a reload', () => {
         fromChain: '728126428',
         fromAddress: WALLET_ADDRESS,
         toChain: '728126428',
+        toAddress: WALLET_ADDRESS,
         txHash: swap.txID,
         bridge: 'sunswap',
       },

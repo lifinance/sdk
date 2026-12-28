@@ -216,6 +216,7 @@ describe('Stellar on-chain failure', () => {
         fromChain: String(ChainId.XLM),
         fromAddress: page.walletAddress,
         toChain: String(ChainId.XLM),
+        toAddress: page.walletAddress,
         txHash: second,
         bridge: 'soroswap',
       },

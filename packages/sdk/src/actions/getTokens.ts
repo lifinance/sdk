@@ -31,17 +31,15 @@ export async function getTokens(
   params?: TokensRequest,
   options?: RequestOptions
 ): Promise<TokensResponse> {
+  const queryParams: Record<string, string> = {}
   if (params) {
-    for (const key of Object.keys(params)) {
-      const value = params[key as keyof TokensRequest]
-      if (value === undefined || value === null) {
-        delete params[key as keyof TokensRequest]
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== null) {
+        queryParams[key] = String(value)
       }
     }
   }
-  const urlSearchParams = new URLSearchParams(
-    params as Record<string, string>
-  ).toString()
+  const urlSearchParams = new URLSearchParams(queryParams).toString()
   const _isExtended = params?.extended === true
   const response = await withDedupe(
     (signal) =>

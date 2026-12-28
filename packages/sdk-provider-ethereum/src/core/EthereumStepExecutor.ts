@@ -19,7 +19,7 @@ import type { Client, GetAddressesReturnType } from 'viem'
 import { getAddresses } from 'viem/actions'
 import { getAction } from 'viem/utils'
 import { parseEthereumErrors } from '../errors/parseEthereumErrors.js'
-import type { EthereumStepExecutorContext } from '../types.js'
+import type { EthereumStepExecutorContext, WalletPaysGas } from '../types.js'
 import { isZeroAddress } from '../utils/isZeroAddress.js'
 import { EthereumCheckAllowanceAfterPrepareTask } from './tasks/EthereumCheckAllowanceAfterPrepareTask.js'
 import { EthereumCheckAllowanceTask } from './tasks/EthereumCheckAllowanceTask.js'
@@ -40,6 +40,7 @@ interface EthereumStepExecutorOptions extends StepExecutorOptions {
   client: Client
   switchChain?: (chainId: number) => Promise<Client | undefined>
   disableMessageSigning?: boolean
+  walletPaysGas?: WalletPaysGas
 }
 
 export class EthereumStepExecutor extends BaseStepExecutor {
@@ -47,12 +48,14 @@ export class EthereumStepExecutor extends BaseStepExecutor {
   private switchChain?: (chainId: number) => Promise<Client | undefined>
   private storage?: SDKStorage
   private disableMessageSigning?: boolean
+  private walletPaysGas?: WalletPaysGas
 
   constructor(options: EthereumStepExecutorOptions) {
     super(options)
     this.client = options.client
     this.switchChain = options.switchChain
     this.disableMessageSigning = options.disableMessageSigning
+    this.walletPaysGas = options.walletPaysGas
   }
 
   private getStorage = (client: SDKClient): SDKStorage => {
@@ -124,6 +127,7 @@ export class EthereumStepExecutor extends BaseStepExecutor {
       ...baseContext,
       isFromNativeToken,
       disableMessageSigning,
+      walletPaysGas: this.walletPaysGas,
       ethereumClient: this.client,
       checkClient: this.checkClient,
       getStorage: this.getStorage,

@@ -42,10 +42,14 @@ const buildStep = (overrides?: {
       : {}),
   }) as unknown as LiFiStep
 
-const buildContext = (step: LiFiStep): EthereumStepExecutorContext =>
+const buildContext = (
+  step: LiFiStep,
+  walletPaysGas?: EthereumStepExecutorContext['walletPaysGas']
+): EthereumStepExecutorContext =>
   ({
     client: {} as any,
     step,
+    walletPaysGas,
     fromChain: {
       id: SOURCE_CHAIN,
       permit2: '0x000000000022D473030F116dDEE9F6B43aC78BA3',
@@ -208,6 +212,56 @@ describe('EthereumCheckBalanceTask.getCheckBalanceOptions', () => {
       client: expect.anything(),
       chainId: 137,
       address: FROM_ADDRESS,
+    })
+  })
+})
+
+describe('EthereumCheckBalanceTask.getCheckBalanceOptions — walletPaysGas provider option', () => {
+  const DELEGATED_EOA_CODE =
+    '0xef0100a94f5374fce5edbc8e2a8697c15331677e6ebf0b' as `0x${string}`
+
+  it('false → walletPaysGas: false without reading the account code (third-party paymaster on a 7702 EOA)', async () => {
+    const step = buildStep()
+    expect(await task.exposed(buildContext(step, false))).toEqual({
+      walletPaysGas: false,
+    })
+    expect(getAccountCode).not.toHaveBeenCalled()
+  })
+
+  it('a function is called with the step and its result is used', async () => {
+    const step = buildStep()
+    const decide = vi.fn().mockReturnValue(false)
+    expect(await task.exposed(buildContext(step, decide))).toEqual({
+      walletPaysGas: false,
+    })
+    expect(decide).toHaveBeenCalledWith(step)
+    expect(getAccountCode).not.toHaveBeenCalled()
+  })
+
+  it('an async function is awaited', async () => {
+    const step = buildStep()
+    const decide = vi.fn().mockResolvedValue(false)
+    expect(await task.exposed(buildContext(step, decide))).toEqual({
+      walletPaysGas: false,
+    })
+  })
+
+  it('true falls through to the account-code detection', async () => {
+    vi.mocked(getAccountCode).mockResolvedValue(DELEGATED_EOA_CODE)
+    const step = buildStep()
+    expect(
+      await task.exposed(buildContext(step, vi.fn().mockResolvedValue(true)))
+    ).toEqual({ walletPaysGas: true })
+    expect(getAccountCode).toHaveBeenCalledTimes(1)
+  })
+
+  it('true does not force the gas check on a smart-contract wallet', async () => {
+    vi.mocked(getAccountCode).mockResolvedValue(
+      '0x608060405234801561001057600080fd5b50' as `0x${string}`
+    )
+    const step = buildStep()
+    expect(await task.exposed(buildContext(step, true))).toEqual({
+      walletPaysGas: false,
     })
   })
 })

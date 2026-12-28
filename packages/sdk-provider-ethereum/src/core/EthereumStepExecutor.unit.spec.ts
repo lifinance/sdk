@@ -464,4 +464,16 @@ describe('EthereumStepExecutor.createContext', () => {
       EthereumCheckBalanceTask
     )
   })
+  it('passes the walletPaysGas option to the context', async () => {
+    const executor = new EthereumStepExecutor({
+      routeId: 'route-1',
+      client: {} as Client,
+      walletPaysGas: false,
+    })
+    const context = await executor.createContext(
+      baseContextFor(ZERO_ADDRESS, ZERO_ADDRESS)
+    )
+
+    expect(context.walletPaysGas).toBe(false)
+  })
 })

@@ -13,7 +13,8 @@ import { isPermit2AllowanceLane } from '../../utils/getTypedDataLane.js'
  * Skips the outer-tx gas check for steps where the wallet doesn't fund it:
  * smart-contract wallets (Safe Apps, 4337, 7579, …) where the
  * executor / bundler / paymaster pays, and typed-data steps the user does not
- * fund. Source amount and non-included native fees are still verified.
+ * fund, and steps where the integrator's `walletPaysGas` option says a third
+ * party pays. Source amount and non-included native fees are still verified.
  *
  * Skip-bias is intentional: a wrong skip is caught by the wallet rejecting
  * the tx; a wrong enforce blocks a tx that would have succeeded.
@@ -22,7 +23,7 @@ export class EthereumCheckBalanceTask extends CheckBalanceTask {
   protected override async getCheckBalanceOptions(
     context: EthereumStepExecutorContext
   ): Promise<CheckBalanceOptions> {
-    const { client, step, fromChain } = context
+    const { client, step, fromChain, walletPaysGas } = context
 
     // The relayer pays the gas of a gasless step. Before prepare the step has
     // no typed data yet, so the relay fee is the only signal.
@@ -32,6 +33,18 @@ export class EthereumCheckBalanceTask extends CheckBalanceTask {
 
     const userFundsTransaction = isPermit2AllowanceLane(step, fromChain)
     if (step.typedData?.length && !userFundsTransaction) {
+      return { walletPaysGas: false }
+    }
+
+    // The integrator says a third party (paymaster, relayer) pays gas, which
+    // the account code can't show, e.g. for an EIP-7702 delegated EOA.
+    // `true` falls through: it doesn't force the check on a smart-contract
+    // wallet.
+    const integratorWalletPaysGas =
+      typeof walletPaysGas === 'function'
+        ? await walletPaysGas(step)
+        : walletPaysGas
+    if (integratorWalletPaysGas === false) {
       return { walletPaysGas: false }
     }
 

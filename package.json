@@ -22,7 +22,7 @@
     "check:write": "oxlint --fix && oxfmt",
     "check:write:unsafe": "oxlint --fix --fix-dangerously && oxfmt",
     "check:types": "pnpm -r --parallel check:types",
-    "check:circular-deps": "pnpm -r --parallel check:circular-deps",
+    "check:circular-deps": "fallow architecture --cycles --fail-on-issues",
     "test": "pnpm -r --parallel test",
     "test:affected": "pnpm -r --parallel test:affected",
     "test:cov": "pnpm -r --parallel test:cov",
@@ -31,35 +31,34 @@
     "unlink:all": "pnpm -r exec pnpm unlink --global",
     "link:bigmi": "pnpm -r --parallel link:bigmi",
     "unlink:bigmi": "pnpm -r --parallel unlink:bigmi",
-    "knip:all": "knip",
-    "knip:check": "knip --dependencies --files --no-config-hints --exclude binaries",
-    "knip:write": "pnpm knip:check --fix",
-    "pre-commit": "pnpm check && pnpm check:types && pnpm check:circular-deps && pnpm knip:check",
+    "fallow:all": "fallow dead-code",
+    "fallow:deps": "fallow dead-code --unused-files --unused-deps --unlisted-deps --unresolved-imports --unused-catalog-entries --fail-on-issues",
+    "pre-commit": "pnpm check && pnpm check:types && pnpm check:circular-deps && pnpm fallow:deps",
     "pre-push": "pnpm test:unit",
     "prepare": "husky",
     "postinstall": "husky"
   },
   "devDependencies": {
-    "@changesets/changelog-github": "^1.0.1",
-    "@changesets/cli": "^3.0.3",
-    "@commitlint/cli": "^21.2.4",
-    "@commitlint/config-conventional": "^21.2.4",
+    "@changesets/changelog-github": "^2.0.0",
+    "@changesets/cli": "^3.1.0",
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
     "@size-limit/esbuild": "^14.3.0",
     "@size-limit/file": "^14.3.0",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@types/ws": "^8.18.2",
-    "@vitest/coverage-v8": "^5.1.1",
+    "@vitest/coverage-v8": "^5.1.2",
+    "fallow": "3.54.0",
     "husky": "^9.1.7",
-    "knip": "^6.45.1",
-    "oxfmt": "0.79.0",
-    "oxlint": "1.94.0",
+    "oxfmt": "0.80.0",
+    "oxlint": "1.96.0",
     "size-limit": "^14.3.0",
     "tsdown": "^0.23.7",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   },
   "publishConfig": {
     "access": "public"
   },
-  "packageManager": "pnpm@12.21.0+sha512.66fd8278ee28935ce951792d34367ff3af5c432a2756445823029533835b8da529bbe0be5130afd56ed0713fb8789e47bad82d93bd5ae2fe54b15562d6276ef0"
+  "packageManager": "pnpm@12.26.0+sha512.5b4e5e08e703dcbc8bfe091e747d1cf70b3449d96da39137b050cb4904f3eaa4ce3cf9e45fb09a3290a64f03d8e8b370f95b90ef9a937fd00fb39f83348345a9"
 }

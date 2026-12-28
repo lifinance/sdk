@@ -13,6 +13,7 @@ export function getStepStatusRequest(
     fromChain: step.action.fromChainId,
     fromAddress: step.action.fromAddress,
     toChain: step.action.toChainId,
+    ...(step.action.toAddress && { toAddress: step.action.toAddress }),
     txHash,
     ...(step.tool !== 'custom' && { bridge: step.tool }),
     ...(step.transactionId && { transactionId: step.transactionId }),

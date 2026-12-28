@@ -106,6 +106,7 @@ describe('Stellar user rejection', () => {
         fromChain: String(ChainId.XLM),
         fromAddress: page.walletAddress,
         toChain: String(ChainId.XLM),
+        toAddress: page.walletAddress,
         txHash: hash,
         bridge: 'soroswap',
       },

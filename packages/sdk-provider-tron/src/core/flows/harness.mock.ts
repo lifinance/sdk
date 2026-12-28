@@ -83,7 +83,7 @@ export const LIFI_DIAMOND: string = TronWeb.address.fromHex(
 const LIFI_DIAMOND_HEX = TronWeb.address.toHex(LIFI_DIAMOND)
 
 /** The bridge receiver on Ethereum. */
-const EVM_RECEIVER = `0x${'33'.repeat(20)}`
+export const EVM_RECEIVER: string = `0x${'33'.repeat(20)}`
 
 const TRX = {
   address: 'T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb',

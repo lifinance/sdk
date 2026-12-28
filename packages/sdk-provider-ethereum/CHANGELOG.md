@@ -1,5 +1,49 @@
 # @lifi/sdk-provider-ethereum
 
+## 4.6.0
+
+### Minor Changes
+
+- [#590](https://github.com/lifinance/sdk/pull/590) [`e989617`](https://github.com/lifinance/sdk/commit/e989617b8caaf28bbb654ded981d40e5b5bbd306) Thanks [@mmioana](https://github.com/mmioana)! - Add a `walletPaysGas` provider option (a boolean or a per-step function). Set it to `false` when a third-party paymaster pays gas, for example for an EIP-7702 delegated EOA, so the balance check skips gas costs.
+
+### Patch Changes
+
+- Updated dependencies [[`e989617`](https://github.com/lifinance/sdk/commit/e989617b8caaf28bbb654ded981d40e5b5bbd306)]:
+  - @lifi/sdk@4.17.0
+
+## 4.5.0
+
+### Minor Changes
+
+- [#585](https://github.com/lifinance/sdk/pull/585) [`d83edff`](https://github.com/lifinance/sdk/commit/d83edff0fedb9632ebdc2d7b2b84911a51592e75) Thanks [@mmioana](https://github.com/mmioana)! - Send the remaining steps of a same-chain route in one EIP-5792 `wallet_sendCalls` when the wallet supports atomic batching and every step carries its own transaction. Providers can opt in through the new optional `SDKProvider.tryExecuteBatchedSteps`.
+
+### Patch Changes
+
+- Updated dependencies [[`6949966`](https://github.com/lifinance/sdk/commit/694996649d908a73f093c0111f8aef5897653515), [`d83edff`](https://github.com/lifinance/sdk/commit/d83edff0fedb9632ebdc2d7b2b84911a51592e75), [`4bcfa9f`](https://github.com/lifinance/sdk/commit/4bcfa9f67e262be37df76251b5958ee75b27a6b6)]:
+  - @lifi/sdk@4.16.0
+
+## 4.4.0
+
+### Minor Changes
+
+- [#560](https://github.com/lifinance/sdk/pull/560) [`0466aa7`](https://github.com/lifinance/sdk/commit/0466aa7cfb06bfa7b49db7e475f4301f780799a9) Thanks [@Kayanski](https://github.com/Kayanski)! - Honor an optional `estimate.approvalAmount` from the API: outside the Permit2 flow, it sets both the allowance a step requires on `approvalAddress` and the amount approved. Steps without it keep using `fromAmount`.
+  
+  `@lifi/sdk` now depends on `@lifi/types` ^20.5.0, which adds `Estimate.approvalAmount`. Note for apps that use the re-exported types: since `@lifi/types` 20.0.0, `SmartDepositsStatus` may carry neither a `deposit` nor a `refund` block.
+
+### Patch Changes
+
+- [#579](https://github.com/lifinance/sdk/pull/579) [`a64609c`](https://github.com/lifinance/sdk/commit/a64609c0c24ac488b5120b60458f9a8b208811fc) Thanks [@philippzentner](https://github.com/philippzentner)! - Support versionless EIP-712 domains (`EIP712Domain(string name,uint256 chainId,address verifyingContract)`) in native permit domain separator validation, and build native permit domains from the EIP-5267 fields bitmap. A domain from `eip712Domain()` without a name, a verifying contract, or a chainId or salt is rejected and the `DOMAIN_SEPARATOR` check is used instead.
+- Updated dependencies [[`375a34e`](https://github.com/lifinance/sdk/commit/375a34e5ec5f3dcd5c945163abe7aa8ffe92bb8e), [`0466aa7`](https://github.com/lifinance/sdk/commit/0466aa7cfb06bfa7b49db7e475f4301f780799a9), [`4612bf0`](https://github.com/lifinance/sdk/commit/4612bf0fb2f1ffbced490f5d7b66cc3f9ade05a0), [`4b635af`](https://github.com/lifinance/sdk/commit/4b635afd726d4cab53cf1119f01787b597a1c0b0)]:
+  - @lifi/sdk@4.15.0
+
+## 4.3.2
+
+### Patch Changes
+
+- [#565](https://github.com/lifinance/sdk/pull/565) [`dfc5b88`](https://github.com/lifinance/sdk/commit/dfc5b88230a254f9816138b77ea49549809ff6e5) Thanks [@chybisov](https://github.com/chybisov)! - Update `viem` to 2.58.8.
+- Updated dependencies [[`09fa8a3`](https://github.com/lifinance/sdk/commit/09fa8a35f30fe67f136cd6d6c7bd32c23f1b8c1f)]:
+  - @lifi/sdk@4.14.0
+
 ## 4.3.1
 
 ### Patch Changes

@@ -31,7 +31,7 @@ The file is optional. It is not part of the skill folder, because each repo has 
   script reads this value from `main`, so a change applies after it is merged.
 - `checks`: more `package.json` scripts to run after the build, besides the ones that the
   script finds by name (`build`, `check`, `check:types`, `check:circular-deps`,
-  `knip:check`, `test:unit` or `test`). The script runs the union of the list on `main` and
+  `knip:check`, `fallow:deps`, `test:unit` or `test`). The script runs the union of the list on `main` and
   the list on the branch. A name without a script on `main` and on the branch is skipped.
 - `build`: the `package.json` script that the script runs as the build check (default
   `build`). The other checks that need the build wait for it, and `--skip-check` never
@@ -44,7 +44,7 @@ The file is optional. It is not part of the skill folder, because each repo has 
 - If the branch adds, changes or removes a script in any `package.json`, the summary has a
   note. Review that change: the checks run these scripts, and `pnpm -r` runs the scripts of
   each workspace package.
-- A change to a config file that a check reads (vitest, tsconfig, knip, oxlint) gets no
+- A change to a config file that a check reads (vitest, tsconfig, knip, Fallow, oxlint) gets no
   note. Look for such changes in the PR diff.
 - The script reads `heldMajors` from the bump branch. Each entry needs `name` and `reason`.
   An unknown key stops the run (exit 2), so that a typing error does not pass without a

@@ -16,5 +16,13 @@ describe('getTools', () => {
       expect(tools.bridges).toBeDefined()
       expect(tools.exchanges).toBeDefined()
     })
+
+    it('does not mutate frozen caller params', async () => {
+      const params = Object.freeze({ chains: undefined })
+
+      await getTools(client, params)
+
+      expect('chains' in params).toBe(true)
+    })
   })
 })

@@ -35,62 +35,59 @@ export const request = async <T = Response>(
     )
   }
 
-  options.retries = options.retries ?? requestSettings.retries
+  let requestOptions: ExtendedRequestInit = {
+    ...options,
+    retries: options.retries ?? requestSettings.retries,
+  }
 
   try {
+    const headers = new Headers(requestOptions.headers)
+
     if (apiKey) {
-      options.headers = {
-        ...options.headers,
-        'x-lifi-api-key': apiKey,
-      }
+      headers.set('x-lifi-api-key', apiKey)
     }
 
     if (userId) {
-      options.headers = {
-        ...options.headers,
-        'x-lifi-userid': userId,
-      }
+      headers.set('x-lifi-userid', userId)
     }
 
     if (widgetVersion) {
-      options.headers = {
-        ...options.headers,
-        'x-lifi-widget': widgetVersion,
-      }
+      headers.set('x-lifi-widget', widgetVersion)
     }
 
     if (version) {
-      options.headers = {
-        ...options.headers,
-        'x-lifi-sdk': version,
-      }
+      headers.set('x-lifi-sdk', version)
     }
 
     // integrator is mandatory during SDK initialization
-    options.headers = {
-      ...options.headers,
-      'x-lifi-integrator': integrator,
-    }
+    headers.set('x-lifi-integrator', integrator)
 
+    requestOptions = {
+      ...requestOptions,
+      headers: Object.fromEntries(headers.entries()),
+    }
     if (requestInterceptor) {
-      options = await requestInterceptor(options)
+      requestOptions = await requestInterceptor(requestOptions)
     }
 
     const response: Response = await fetch(
       url,
-      stripExtendRequestInitProperties(options)
+      stripExtendRequestInitProperties(requestOptions)
     )
 
     if (!response.ok) {
-      throw new HTTPError(response, url, options)
+      throw new HTTPError(response, url, requestOptions)
     }
 
     return await response.json()
   } catch (error) {
-    const retries = options.retries ?? 0
+    const retries = requestOptions.retries ?? 0
     if (retries > 0 && (error as HTTPError).status === 500) {
       await sleep(500)
-      return request<T>(config, url, { ...options, retries: retries - 1 })
+      return request<T>(config, url, {
+        ...requestOptions,
+        retries: retries - 1,
+      })
     }
 
     await (error as HTTPError).buildAdditionalDetails?.()

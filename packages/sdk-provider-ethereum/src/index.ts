@@ -21,6 +21,7 @@ export type {
   EthereumProviderOptions,
   EthereumSDKProvider,
   WalletCallReceipt,
+  WalletPaysGas,
 } from './types.js'
 export { isEthereumProvider } from './types.js'
 export { convertExtendedChain } from './utils/convertExtendedChain.js'

@@ -120,3 +120,6 @@ dist
 # superpowers
 docs/superpowers/
 .superpowers/
+
+# fallow cache
+.fallow/

@@ -9,6 +9,9 @@ import { getRoutes } from './getRoutes.js'
 
 const mockedFetch = vi.spyOn(request, 'request')
 
+const sentBody = (): RoutesRequest =>
+  JSON.parse(mockedFetch.mock.lastCall?.[2]?.body as string)
+
 describe('getRoutes', () => {
   setupTestServer()
 
@@ -125,8 +128,8 @@ describe('getRoutes', () => {
 
       await getRoutes(client, request)
 
-      expect(request.options?.integrator).toBe('caller-own-integrator')
-      expect(request.options?.integrator).not.toBe(client.config.integrator)
+      expect(sentBody().options?.integrator).toBe('caller-own-integrator')
+      expect(sentBody().options?.integrator).not.toBe(client.config.integrator)
     })
 
     it('falls back to the client integrator only when the request omits one', async () => {
@@ -134,7 +137,7 @@ describe('getRoutes', () => {
 
       await getRoutes(client, request)
 
-      expect(request.options?.integrator).toBe(client.config.integrator)
+      expect(sentBody().options?.integrator).toBe(client.config.integrator)
     })
 
     it('keeps the referrer and fee the request carries', async () => {
@@ -147,8 +150,23 @@ describe('getRoutes', () => {
 
       await getRoutes(client, request)
 
-      expect(request.options?.referrer).toBe('0xcaller-referrer')
-      expect(request.options?.fee).toBe(0.0025)
+      expect(sentBody().options?.referrer).toBe('0xcaller-referrer')
+      expect(sentBody().options?.fee).toBe(0.0025)
+    })
+
+    it('applies defaults without mutating frozen caller params', async () => {
+      const options = Object.freeze({ slippage: 0.03 })
+      const request = Object.freeze(getRoutesRequest({ options }))
+
+      await getRoutes(client, request)
+
+      expect(request.options).toBe(options)
+      expect('integrator' in options).toBe(false)
+      expect(sentBody().options).toEqual({
+        integrator: client.config.integrator,
+        ...client.config.routeOptions,
+        slippage: 0.03,
+      })
     })
   })
 

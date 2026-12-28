@@ -18,6 +18,17 @@ describe('getTokens', () => {
     expect(result.tokens[ChainId.ETH]).toBeDefined()
   })
 
+  it('does not mutate frozen caller params', async () => {
+    const params = Object.freeze({
+      chains: [ChainId.ETH],
+      chainTypes: undefined,
+    })
+
+    await getTokens(client, params)
+
+    expect('chainTypes' in params).toBe(true)
+  })
+
   // Requests are deduplicated while in flight. Two clients on different API
   // bases can ask the same query at once, and the bases can answer with
   // different token sets, so each client must get its own response.

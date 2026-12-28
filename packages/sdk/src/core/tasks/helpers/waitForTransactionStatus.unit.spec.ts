@@ -23,6 +23,7 @@ const step = {
     fromChainId: 1,
     fromAddress: '0xowner',
     toChainId: 137,
+    toAddress: '0xrecipient',
   },
 } as unknown as LiFiStep
 
@@ -132,6 +133,7 @@ describe('waitForTransactionStatus', () => {
         fromChain: 1,
         fromAddress: '0xowner',
         toChain: 137,
+        toAddress: '0xrecipient',
         txHash,
         bridge: 'across',
       },
