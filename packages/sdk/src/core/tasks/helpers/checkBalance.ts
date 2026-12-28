@@ -8,8 +8,8 @@ import { withTimeout } from '../../../utils/withTimeout.js'
 const MAX_ATTEMPTS = 6
 // Exponential backoff: 150, 300, 600, 1200, 2400 → ≈4.65s of sleep total.
 const BACKOFF_BASE_MS = 150
-// Leaves room for one read through the next RPC URL: viem's fallback
-// transport moves on only after its 10 s http timeout.
+// Leaves room for a read through the next RPC URL: the providers' balance
+// reads move on from a hung URL after 5 s, other providers may take 10 s.
 const OVERALL_TIMEOUT_MS = 15_000
 
 type Bucket = 'source' | 'gas' | 'fee'
@@ -60,7 +60,8 @@ export type CheckBalanceOptions = {
  * the check decides from the latest read in which every balance was known,
  * and throws BalanceError("The balance is too low.") with the real numbers.
  * It throws BalanceError("Could not read wallet balance.") only when no such
- * read succeeded, with the last read error as the cause. Without a good read
+ * read succeeded, with the last read error as the cause. A timeout is the
+ * cause only when no read failed for another reason. Without a good read
  * the step does not go on: a transaction for funds the wallet does not hold
  * can still be sent and fail on chain, which costs gas.
  */
@@ -144,6 +145,8 @@ export const checkBalance = async (
 
   const reqs = Array.from(requirements.values())
   const tokens = reqs.map((r) => r.token)
+  const symbols = (list: Token[]): string =>
+    list.map((t) => t.symbol || t.address).join(', ')
 
   const deadline = Date.now() + OVERALL_TIMEOUT_MS
 
@@ -152,6 +155,8 @@ export const checkBalance = async (
   // when the check settles is never awaited, so it cannot change the result.
   let lastShortfall: Shortfall | undefined
   let lastFailure: Error | undefined
+  // A timeout says less than an RPC error, so it never replaces one.
+  let hasReadError = false
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const remaining = deadline - Date.now()
@@ -160,16 +165,21 @@ export const checkBalance = async (
     }
 
     let balances: TokenAmount[] | undefined
+    const timeoutError = new Error(
+      `Balance read for ${symbols(tokens)} on chain ${fromChainId} timed out.`
+    )
     try {
       balances = await withTimeout(
         () => provider.getBalance(client, walletAddress, tokens),
-        {
-          timeout: remaining,
-          errorInstance: new Error('Balance read timed out.'),
-        }
+        { timeout: remaining, errorInstance: timeoutError }
       )
     } catch (error) {
-      lastFailure = error as Error
+      if (error !== timeoutError) {
+        hasReadError = true
+        lastFailure = error as Error
+      } else if (!hasReadError) {
+        lastFailure = timeoutError
+      }
     }
 
     if (balances) {
@@ -191,10 +201,9 @@ export const checkBalance = async (
         return
       }
       if (unknown.length > 0) {
+        hasReadError = true
         lastFailure = new Error(
-          `Could not read balance for: ${unknown
-            .map((t) => t.symbol || t.address)
-            .join(', ')}.`
+          `Could not read balance for: ${symbols(unknown)} on chain ${fromChainId}.`
         )
         // This read cannot see every balance, but it can show that an
         // older shortfall is gone. Then do not report that shortfall.

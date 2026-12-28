@@ -675,6 +675,7 @@ describe('checkBalance — RPC failures', () => {
     ).rejects.toMatchObject({
       code: LiFiErrorCode.BalanceError,
       message: 'Could not read wallet balance.',
+      cause: expect.objectContaining({ message: 'rpc reject' }),
     })
   })
 
@@ -761,7 +762,7 @@ describe('checkBalance — a newer read that covers an older shortfall', () => {
       code: LiFiErrorCode.BalanceError,
       message: 'Could not read wallet balance.',
       cause: expect.objectContaining({
-        message: 'Could not read balance for: ETH.',
+        message: 'Could not read balance for: ETH on chain 1.',
       }),
     })
   })
@@ -887,11 +888,51 @@ describe('checkBalance — overall timeout', () => {
     ).rejects.toMatchObject({
       code: LiFiErrorCode.BalanceError,
       message: 'Could not read wallet balance.',
-      cause: expect.objectContaining({ message: 'Balance read timed out.' }),
+      cause: expect.objectContaining({
+        message: 'Balance read for USDC on chain 1 timed out.',
+      }),
     })
     await vi.advanceTimersByTimeAsync(15_000)
     await checked
     expect(getBalance).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps an RPC error as the cause when a later read times out', async () => {
+    useFakeClock()
+    const { client, getBalance } = buildClient([])
+    getBalance
+      .mockRejectedValueOnce(new Error('rpc reject'))
+      .mockImplementation(() => new Promise<TokenAmount[]>(() => {}))
+    const checked = expect(
+      checkBalance(client, WALLET, buildStep())
+    ).rejects.toMatchObject({
+      code: LiFiErrorCode.BalanceError,
+      message: 'Could not read wallet balance.',
+      cause: expect.objectContaining({ message: 'rpc reject' }),
+    })
+    await vi.advanceTimersByTimeAsync(15_000)
+    await checked
+    expect(getBalance).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps an unreadable balance as the cause when a later read times out', async () => {
+    useFakeClock()
+    const { client, getBalance } = buildClient([])
+    getBalance
+      .mockImplementationOnce(async (_client, _wallet, tokens: Token[]) =>
+        tokens.map((token) => ({ ...token }) as TokenAmount)
+      )
+      .mockImplementation(() => new Promise<TokenAmount[]>(() => {}))
+    const checked = expect(
+      checkBalance(client, WALLET, buildStep())
+    ).rejects.toMatchObject({
+      message: 'Could not read wallet balance.',
+      cause: expect.objectContaining({
+        message: 'Could not read balance for: USDC on chain 1.',
+      }),
+    })
+    await vi.advanceTimersByTimeAsync(15_000)
+    await checked
   })
 
   it('decides from the last good read when the final read hangs, and ignores the late read', async () => {
