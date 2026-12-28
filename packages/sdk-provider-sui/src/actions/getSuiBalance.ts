@@ -9,6 +9,9 @@ import type { SuiClientTypes } from '@mysten/sui/client'
 import { callSuiWithRetry } from '../client/suiClient.js'
 import { SuiTokenLongAddress, SuiTokenShortAddress } from '../types.js'
 
+// A hung URL falls through to the next one within the balance check's budget.
+const RPC_TIMEOUT = { timeout: 5_000 }
+
 export async function getSuiBalance(
   client: SDKClient,
   walletAddress: string,
@@ -45,20 +48,24 @@ const getSuiBalanceDefault = async (
     rpcUrlsKey.then((urlsKey) =>
       withDedupe(
         () =>
-          callSuiWithRetry(client, async (suiClient) => {
-            // listBalances is paginated; page through to collect every coin type.
-            const balances: SuiClientTypes.Balance[] = []
-            let cursor: string | null | undefined
-            do {
-              const page = await suiClient.core.listBalances({
-                owner: walletAddress,
-                cursor,
-              })
-              balances.push(...page.balances)
-              cursor = page.hasNextPage ? page.cursor : null
-            } while (cursor)
-            return balances
-          }),
+          callSuiWithRetry(
+            client,
+            async (suiClient) => {
+              // listBalances is paginated; page through to collect every coin type.
+              const balances: SuiClientTypes.Balance[] = []
+              let cursor: string | null | undefined
+              do {
+                const page = await suiClient.core.listBalances({
+                  owner: walletAddress,
+                  cursor,
+                })
+                balances.push(...page.balances)
+                cursor = page.hasNextPage ? page.cursor : null
+              } while (cursor)
+              return balances
+            },
+            RPC_TIMEOUT
+          ),
         {
           id: `${getSuiBalanceDefault.name}.listBalances.${walletAddress}.${urlsKey}`,
         }
@@ -67,12 +74,16 @@ const getSuiBalanceDefault = async (
     rpcUrlsKey.then((urlsKey) =>
       withDedupe(
         () =>
-          callSuiWithRetry(client, async (suiClient) => {
-            const { response } = await suiClient.ledgerService.getServiceInfo(
-              {}
-            )
-            return response.checkpointHeight ?? 0n
-          }),
+          callSuiWithRetry(
+            client,
+            async (suiClient) => {
+              const { response } = await suiClient.ledgerService.getServiceInfo(
+                {}
+              )
+              return response.checkpointHeight ?? 0n
+            },
+            RPC_TIMEOUT
+          ),
         { id: `${getSuiBalanceDefault.name}.getServiceInfo.${urlsKey}` }
       )
     ),

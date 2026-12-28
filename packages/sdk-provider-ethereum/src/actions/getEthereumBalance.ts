@@ -11,6 +11,10 @@ import { balanceOfAbi, getEthBalanceAbi } from '../utils/abi.js'
 import { isZeroAddress } from '../utils/isZeroAddress.js'
 import { getMulticallAddress } from './getMulticallAddress.js'
 
+// Shorter than viem's 10 s, so the fallback reaches the next RPC URL within
+// the balance check's budget. Writes and gas estimates keep the default.
+const BALANCE_READ_TIMEOUT = 5_000
+
 export const getEthereumBalance = async (
   client: SDKClient,
   walletAddress: Address,
@@ -28,7 +32,9 @@ export const getEthereumBalance = async (
 
   const multicallAddress = await getMulticallAddress(client, chainId)
 
-  const viemClient = await getPublicClient(client, chainId)
+  const viemClient = await getPublicClient(client, chainId, {
+    timeout: BALANCE_READ_TIMEOUT,
+  })
   if (multicallAddress && tokens.length > 1) {
     return getEVMBalanceMulticall(
       viemClient,

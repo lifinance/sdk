@@ -1,10 +1,16 @@
-import type { SDKClient } from '@lifi/sdk'
+import { type SDKClient, withTimeout } from '@lifi/sdk'
 import { getJitoRpcs, getSolanaRpcs } from './registry.js'
 import type { JitoRpcType, SolanaRpcType } from './types.js'
 
+export type RetryOptions = {
+  /** Time in ms each RPC gets before the next one is tried. */
+  timeout?: number
+}
+
 type RetryFn<Rpc> = <R>(
   client: SDKClient,
-  fn: (rpc: Rpc) => Promise<R>
+  fn: (rpc: Rpc) => Promise<R>,
+  options?: RetryOptions
 ) => Promise<R>
 
 /**
@@ -15,6 +21,7 @@ type RetryFn<Rpc> = <R>(
  * @typeParam R - The return type of the function.
  * @param rpcs - An array of RPC instances to try.
  * @param fn - The async function to execute on each RPC until one succeeds.
+ * @param options - `timeout` moves on from an RPC that does not answer in time.
  * @returns The result from the first successful RPC call.
  * @throws {Error} If no RPCs are available.
  * @throws {AggregateError} If all RPCs fail, containing all individual errors.
@@ -29,7 +36,8 @@ type RetryFn<Rpc> = <R>(
  */
 export async function callWithRetry<T, R>(
   rpcs: T[],
-  fn: (rpc: T) => Promise<R>
+  fn: (rpc: T) => Promise<R>,
+  { timeout }: RetryOptions = {}
 ): Promise<R> {
   if (rpcs.length === 0) {
     throw new Error('No RPCs available')
@@ -38,7 +46,12 @@ export async function callWithRetry<T, R>(
   const errors: Error[] = []
   for (const rpc of rpcs) {
     try {
-      return await fn(rpc)
+      return timeout
+        ? await withTimeout(() => fn(rpc), {
+            timeout,
+            errorInstance: new Error(`RPC call timed out after ${timeout} ms.`),
+          })
+        : await fn(rpc)
     } catch (error) {
       errors.push(error instanceof Error ? error : new Error(String(error)))
     }
@@ -53,9 +66,13 @@ export async function callWithRetry<T, R>(
  */
 const createRetryFn =
   <T>(getRpcs: (client: SDKClient) => Promise<T[]>) =>
-  async <R>(client: SDKClient, fn: (rpc: T) => Promise<R>): Promise<R> => {
+  async <R>(
+    client: SDKClient,
+    fn: (rpc: T) => Promise<R>,
+    options?: RetryOptions
+  ): Promise<R> => {
     const rpcs = await getRpcs(client)
-    return callWithRetry(rpcs, fn)
+    return callWithRetry(rpcs, fn, options)
   }
 
 /**

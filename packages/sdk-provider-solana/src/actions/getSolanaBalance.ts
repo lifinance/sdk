@@ -12,6 +12,8 @@ import { callSolanaRpcsWithRetry } from '../rpc/utils.js'
 const SolSystemProgram = '11111111111111111111111111111111'
 const TokenProgramId = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
 const Token2022ProgramId = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'
+// A hung RPC falls through to the next one within the balance check's budget.
+const RPC_TIMEOUT = { timeout: 5_000 }
 
 export const getSolanaBalance = async (
   client: SDKClient,
@@ -47,33 +49,43 @@ const getSolanaBalanceDefault = async (
     await Promise.allSettled([
       withDedupe(
         () =>
-          callSolanaRpcsWithRetry(client, (rpc) =>
-            rpc.getSlot({ commitment: 'confirmed' }).send()
+          callSolanaRpcsWithRetry(
+            client,
+            (rpc) => rpc.getSlot({ commitment: 'confirmed' }).send(),
+            RPC_TIMEOUT
           ),
         { id: `${getSolanaBalanceDefault.name}.getSlot` }
       ),
       withDedupe(
         () =>
-          callSolanaRpcsWithRetry(client, (rpc) =>
-            rpc.getBalance(accountAddress, { commitment: 'confirmed' }).send()
+          callSolanaRpcsWithRetry(
+            client,
+            (rpc) =>
+              rpc
+                .getBalance(accountAddress, { commitment: 'confirmed' })
+                .send(),
+            RPC_TIMEOUT
           ),
         { id: `${getSolanaBalanceDefault.name}.getBalance.${walletAddress}` }
       ),
       withDedupe(
         () =>
-          callSolanaRpcsWithRetry(client, (rpc) =>
-            rpc
-              .getTokenAccountsByOwner(
-                accountAddress,
-                {
-                  programId: tokenProgramAddress,
-                },
-                {
-                  commitment: 'confirmed',
-                  encoding: 'jsonParsed',
-                }
-              )
-              .send()
+          callSolanaRpcsWithRetry(
+            client,
+            (rpc) =>
+              rpc
+                .getTokenAccountsByOwner(
+                  accountAddress,
+                  {
+                    programId: tokenProgramAddress,
+                  },
+                  {
+                    commitment: 'confirmed',
+                    encoding: 'jsonParsed',
+                  }
+                )
+                .send(),
+            RPC_TIMEOUT
           ),
         {
           id: `${getSolanaBalanceDefault.name}.getTokenAccountsByOwner.${TokenProgramId}.${walletAddress}`,
@@ -81,19 +93,22 @@ const getSolanaBalanceDefault = async (
       ),
       withDedupe(
         () =>
-          callSolanaRpcsWithRetry(client, (rpc) =>
-            rpc
-              .getTokenAccountsByOwner(
-                accountAddress,
-                {
-                  programId: token2022ProgramAddress,
-                },
-                {
-                  commitment: 'confirmed',
-                  encoding: 'jsonParsed',
-                }
-              )
-              .send()
+          callSolanaRpcsWithRetry(
+            client,
+            (rpc) =>
+              rpc
+                .getTokenAccountsByOwner(
+                  accountAddress,
+                  {
+                    programId: token2022ProgramAddress,
+                  },
+                  {
+                    commitment: 'confirmed',
+                    encoding: 'jsonParsed',
+                  }
+                )
+                .send(),
+            RPC_TIMEOUT
           ),
         {
           id: `${getSolanaBalanceDefault.name}.getTokenAccountsByOwner.${Token2022ProgramId}.${walletAddress}`,
