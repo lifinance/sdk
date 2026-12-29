@@ -107,6 +107,27 @@ describe('callSuiWithRetry', () => {
     expect(reached).toEqual([hung, next])
   })
 
+  it('aborts the request of a URL that timed out', async () => {
+    vi.useFakeTimers()
+    const hung = 'https://sui-hung-abort.test'
+    const signals: AbortSignal[] = []
+
+    const result = callSuiWithRetry(
+      sdkClient([hung, 'https://sui-next-abort.test']),
+      (suiClient, signal) => {
+        signals.push(signal)
+        return baseUrlOf(suiClient) === hung
+          ? new Promise<never>(() => {})
+          : Promise.resolve('ok')
+      },
+      { timeout: 5_000 }
+    )
+    await vi.advanceTimersByTimeAsync(5_000)
+
+    await expect(result).resolves.toBe('ok')
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false])
+  })
+
   it('waits for a URL when no timeout is set', async () => {
     vi.useFakeTimers()
     const reached: string[] = []

@@ -9,8 +9,8 @@ import type { SuiClientTypes } from '@mysten/sui/client'
 import { callSuiWithRetry } from '../client/suiClient.js'
 import { SuiTokenLongAddress, SuiTokenShortAddress } from '../types.js'
 
-// A hung URL falls through to the next one within the balance check's budget.
-const RPC_TIMEOUT = { timeout: 5_000 }
+// A hung URL falls through to the next one, as viem's 10 s timeout does on EVM.
+const RPC_TIMEOUT = { timeout: 10_000 }
 
 export async function getSuiBalance(
   client: SDKClient,
@@ -50,7 +50,7 @@ const getSuiBalanceDefault = async (
         () =>
           callSuiWithRetry(
             client,
-            async (suiClient) => {
+            async (suiClient, signal) => {
               // listBalances is paginated; page through to collect every coin type.
               const balances: SuiClientTypes.Balance[] = []
               let cursor: string | null | undefined
@@ -58,6 +58,7 @@ const getSuiBalanceDefault = async (
                 const page = await suiClient.core.listBalances({
                   owner: walletAddress,
                   cursor,
+                  signal,
                 })
                 balances.push(...page.balances)
                 cursor = page.hasNextPage ? page.cursor : null
@@ -76,9 +77,10 @@ const getSuiBalanceDefault = async (
         () =>
           callSuiWithRetry(
             client,
-            async (suiClient) => {
+            async (suiClient, signal) => {
               const { response } = await suiClient.ledgerService.getServiceInfo(
-                {}
+                {},
+                { abort: signal }
               )
               return response.checkpointHeight ?? 0n
             },

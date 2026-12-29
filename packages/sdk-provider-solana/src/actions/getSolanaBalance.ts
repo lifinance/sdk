@@ -12,8 +12,8 @@ import { callSolanaRpcsWithRetry } from '../rpc/utils.js'
 const SolSystemProgram = '11111111111111111111111111111111'
 const TokenProgramId = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
 const Token2022ProgramId = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'
-// A hung RPC falls through to the next one within the balance check's budget.
-const RPC_TIMEOUT = { timeout: 5_000 }
+// A hung RPC falls through to the next one, as viem's 10 s timeout does on EVM.
+const RPC_TIMEOUT = { timeout: 10_000 }
 
 export const getSolanaBalance = async (
   client: SDKClient,
@@ -51,7 +51,8 @@ const getSolanaBalanceDefault = async (
         () =>
           callSolanaRpcsWithRetry(
             client,
-            (rpc) => rpc.getSlot({ commitment: 'confirmed' }).send(),
+            (rpc, abortSignal) =>
+              rpc.getSlot({ commitment: 'confirmed' }).send({ abortSignal }),
             RPC_TIMEOUT
           ),
         { id: `${getSolanaBalanceDefault.name}.getSlot` }
@@ -60,10 +61,10 @@ const getSolanaBalanceDefault = async (
         () =>
           callSolanaRpcsWithRetry(
             client,
-            (rpc) =>
+            (rpc, abortSignal) =>
               rpc
                 .getBalance(accountAddress, { commitment: 'confirmed' })
-                .send(),
+                .send({ abortSignal }),
             RPC_TIMEOUT
           ),
         { id: `${getSolanaBalanceDefault.name}.getBalance.${walletAddress}` }
@@ -72,7 +73,7 @@ const getSolanaBalanceDefault = async (
         () =>
           callSolanaRpcsWithRetry(
             client,
-            (rpc) =>
+            (rpc, abortSignal) =>
               rpc
                 .getTokenAccountsByOwner(
                   accountAddress,
@@ -84,7 +85,7 @@ const getSolanaBalanceDefault = async (
                     encoding: 'jsonParsed',
                   }
                 )
-                .send(),
+                .send({ abortSignal }),
             RPC_TIMEOUT
           ),
         {
@@ -95,7 +96,7 @@ const getSolanaBalanceDefault = async (
         () =>
           callSolanaRpcsWithRetry(
             client,
-            (rpc) =>
+            (rpc, abortSignal) =>
               rpc
                 .getTokenAccountsByOwner(
                   accountAddress,
@@ -107,7 +108,7 @@ const getSolanaBalanceDefault = async (
                     encoding: 'jsonParsed',
                   }
                 )
-                .send(),
+                .send({ abortSignal }),
             RPC_TIMEOUT
           ),
         {

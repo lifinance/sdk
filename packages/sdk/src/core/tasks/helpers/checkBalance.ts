@@ -8,8 +8,8 @@ import { withTimeout } from '../../../utils/withTimeout.js'
 const MAX_ATTEMPTS = 6
 // Exponential backoff: 150, 300, 600, 1200, 2400 → ≈4.65s of sleep total.
 const BACKOFF_BASE_MS = 150
-// Leaves room for a read through the next RPC URL: the providers' balance
-// reads move on from a hung URL after 5 s, other providers may take 10 s.
+// Leaves room for one read through the next RPC URL: the providers' balance
+// reads move on from a hung URL after 10 s.
 const OVERALL_TIMEOUT_MS = 15_000
 
 type Bucket = 'source' | 'gas' | 'fee'

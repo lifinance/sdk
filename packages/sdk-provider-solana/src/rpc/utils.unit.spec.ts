@@ -21,6 +21,21 @@ describe('callWithRetry', () => {
     expect(fn).toHaveBeenCalledTimes(2)
   })
 
+  it('aborts the request of an RPC that timed out', async () => {
+    vi.useFakeTimers()
+    const signals: AbortSignal[] = []
+    const fn = vi.fn((rpc: string, signal: AbortSignal) => {
+      signals.push(signal)
+      return rpc === 'hung' ? hangs() : Promise.resolve('ok')
+    })
+
+    const result = callWithRetry(['hung', 'next'], fn, { timeout: 5_000 })
+    await vi.advanceTimersByTimeAsync(5_000)
+
+    await expect(result).resolves.toBe('ok')
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false])
+  })
+
   it('reports every timed-out RPC when none answers', async () => {
     vi.useFakeTimers()
     const result = callWithRetry(['a', 'b'], hangs, { timeout: 5_000 })

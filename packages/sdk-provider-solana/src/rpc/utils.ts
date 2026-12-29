@@ -7,9 +7,12 @@ export type RetryOptions = {
   timeout?: number
 }
 
+/** `signal` aborts when the RPC timed out and the next one is tried. */
+type RetryCall<Rpc, R> = (rpc: Rpc, signal: AbortSignal) => Promise<R>
+
 type RetryFn<Rpc> = <R>(
   client: SDKClient,
-  fn: (rpc: Rpc) => Promise<R>,
+  fn: RetryCall<Rpc, R>,
   options?: RetryOptions
 ) => Promise<R>
 
@@ -21,6 +24,7 @@ type RetryFn<Rpc> = <R>(
  * @typeParam R - The return type of the function.
  * @param rpcs - An array of RPC instances to try.
  * @param fn - The async function to execute on each RPC until one succeeds.
+ * It receives a signal to pass to the request, aborted when the RPC fails.
  * @param options - `timeout` moves on from an RPC that does not answer in time.
  * @returns The result from the first successful RPC call.
  * @throws {Error} If no RPCs are available.
@@ -29,14 +33,14 @@ type RetryFn<Rpc> = <R>(
  * @example
  * ```ts
  * const rpcs = await getSolanaRpcs(client)
- * const result = await callWithRetry(rpcs, (rpc) =>
- *   rpc.getBalance(address).send()
+ * const result = await callWithRetry(rpcs, (rpc, abortSignal) =>
+ *   rpc.getBalance(address).send({ abortSignal })
  * )
  * ```
  */
 export async function callWithRetry<T, R>(
   rpcs: T[],
-  fn: (rpc: T) => Promise<R>,
+  fn: RetryCall<T, R>,
   { timeout }: RetryOptions = {}
 ): Promise<R> {
   if (rpcs.length === 0) {
@@ -45,14 +49,17 @@ export async function callWithRetry<T, R>(
 
   const errors: Error[] = []
   for (const rpc of rpcs) {
+    const controller = new AbortController()
     try {
       return timeout
-        ? await withTimeout(() => fn(rpc), {
+        ? await withTimeout(() => fn(rpc, controller.signal), {
             timeout,
             errorInstance: new Error(`RPC call timed out after ${timeout} ms.`),
           })
-        : await fn(rpc)
+        : await fn(rpc, controller.signal)
     } catch (error) {
+      // Cancel the request a timeout left running before trying the next RPC.
+      controller.abort()
       errors.push(error instanceof Error ? error : new Error(String(error)))
     }
   }
@@ -68,7 +75,7 @@ const createRetryFn =
   <T>(getRpcs: (client: SDKClient) => Promise<T[]>) =>
   async <R>(
     client: SDKClient,
-    fn: (rpc: T) => Promise<R>,
+    fn: RetryCall<T, R>,
     options?: RetryOptions
   ): Promise<R> => {
     const rpcs = await getRpcs(client)
