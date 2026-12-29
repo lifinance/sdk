@@ -172,6 +172,40 @@ export function validateDomainSeparator({
   }
 }
 
+type MulticallRead<T> = {
+  status: 'success' | 'failure'
+  result?: T
+}
+
+const nonceFromMulticall = (
+  permitNoncesResult: MulticallRead<bigint> | undefined,
+  noncesResult: MulticallRead<bigint> | undefined
+): bigint | undefined => {
+  if (
+    permitNoncesResult?.status === 'success' &&
+    permitNoncesResult.result !== undefined
+  ) {
+    return permitNoncesResult.result
+  }
+  if (noncesResult?.status === 'success' && noncesResult.result !== undefined) {
+    return noncesResult.result
+  }
+  return undefined
+}
+
+const nonceFromSettled = (
+  permitNoncesResult: PromiseSettledResult<unknown>,
+  noncesResult: PromiseSettledResult<unknown>
+): bigint | undefined => {
+  if (permitNoncesResult.status === 'fulfilled') {
+    return permitNoncesResult.value as bigint
+  }
+  if (noncesResult.status === 'fulfilled') {
+    return noncesResult.value as bigint
+  }
+  return undefined
+}
+
 const buildEIP5267Domain = (
   fields: Hex,
   name: string,
@@ -241,6 +275,12 @@ const getEIP712DomainData = async (
       {
         address: tokenAddress,
         abi: eip2612Abi,
+        functionName: 'permitNonces',
+        args: [ownerAddress],
+      },
+      {
+        address: tokenAddress,
+        abi: eip2612Abi,
         functionName: 'nonces',
         args: [ownerAddress],
       },
@@ -248,23 +288,27 @@ const getEIP712DomainData = async (
 
     if (multicallAddress) {
       try {
-        const [eip712DomainResult, noncesResult] = await getActionWithFallback(
-          client,
-          viemClient,
-          multicall,
-          'multicall',
-          {
-            contracts: contractCalls,
-            multicallAddress,
-          },
-          chainId
-        )
+        const [eip712DomainResult, permitNoncesResult, noncesResult] =
+          await getActionWithFallback(
+            client,
+            viemClient,
+            multicall,
+            'multicall',
+            {
+              contracts: contractCalls,
+              multicallAddress,
+            },
+            chainId
+          )
 
+        const nonce = nonceFromMulticall(
+          permitNoncesResult as MulticallRead<bigint>,
+          noncesResult as MulticallRead<bigint>
+        )
         if (
           eip712DomainResult.status !== 'success' ||
-          noncesResult.status !== 'success' ||
           !eip712DomainResult.result ||
-          noncesResult.result === undefined
+          nonce === undefined
         ) {
           // Fall back to individual calls if multicall fails
           throw new Error('EIP-5267 multicall failed')
@@ -300,7 +344,7 @@ const getEIP712DomainData = async (
           version,
           domain,
           permitTypehash: undefined, // EIP-5267 doesn't provide permit typehash directly
-          nonce: noncesResult.result,
+          nonce,
         }
       } catch {
         // Fall through to individual calls
@@ -308,28 +352,28 @@ const getEIP712DomainData = async (
     }
 
     // Fallback to individual contract calls
-    const [eip712DomainResult, noncesResult] = (await Promise.allSettled(
-      contractCalls.map((call) =>
-        getActionWithFallback(
-          client,
-          viemClient,
-          readContract,
-          'readContract',
-          call,
-          chainId
+    const [eip712DomainResult, permitNoncesResult, noncesResult] =
+      (await Promise.allSettled(
+        contractCalls.map((call) =>
+          getActionWithFallback(
+            client,
+            viemClient,
+            readContract,
+            'readContract',
+            call,
+            chainId
+          )
         )
-      )
-    )) as [
-      PromiseSettledResult<
-        [Hex, string, string, bigint, Address, Hex, bigint[]]
-      >,
-      PromiseSettledResult<bigint>,
-    ]
+      )) as [
+        PromiseSettledResult<
+          [Hex, string, string, bigint, Address, Hex, bigint[]]
+        >,
+        PromiseSettledResult<bigint>,
+        PromiseSettledResult<bigint>,
+      ]
 
-    if (
-      eip712DomainResult.status !== 'fulfilled' ||
-      noncesResult.status !== 'fulfilled'
-    ) {
+    const nonce = nonceFromSettled(permitNoncesResult, noncesResult)
+    if (eip712DomainResult.status !== 'fulfilled' || nonce === undefined) {
       return undefined
     }
 
@@ -355,7 +399,7 @@ const getEIP712DomainData = async (
       version,
       domain,
       permitTypehash: undefined, // EIP-5267 doesn't provide permit typehash directly
-      nonce: noncesResult.value,
+      nonce,
     }
   } catch {
     return undefined
@@ -404,6 +448,12 @@ const getContractData = async (
       {
         address: tokenAddress,
         abi: eip2612Abi,
+        functionName: 'permitNonces',
+        args: [ownerAddress],
+      },
+      {
+        address: tokenAddress,
+        abi: eip2612Abi,
         functionName: 'nonces',
         args: [ownerAddress],
       },
@@ -420,6 +470,7 @@ const getContractData = async (
           nameResult,
           domainSeparatorResult,
           permitTypehashResult,
+          permitNoncesResult,
           noncesResult,
           versionResult,
         ] = await getActionWithFallback(
@@ -434,13 +485,16 @@ const getContractData = async (
           chainId
         )
 
+        const nonce = nonceFromMulticall(
+          permitNoncesResult as MulticallRead<bigint>,
+          noncesResult as MulticallRead<bigint>
+        )
         if (
           nameResult.status !== 'success' ||
           domainSeparatorResult.status !== 'success' ||
-          noncesResult.status !== 'success' ||
           !nameResult.result ||
           !domainSeparatorResult.result ||
-          noncesResult.result === undefined
+          nonce === undefined
         ) {
           // Fall back to individual calls if multicall fails
           throw new Error('Multicall failed')
@@ -463,7 +517,7 @@ const getContractData = async (
           name: nameResult.result as string,
           domain,
           permitTypehash: permitTypehashResult.result as Hex,
-          nonce: noncesResult.result as bigint,
+          nonce,
           version: (versionResult.result ?? '1') as string,
         }
       } catch {
@@ -475,6 +529,7 @@ const getContractData = async (
       nameResult,
       domainSeparatorResult,
       permitTypehashResult,
+      permitNoncesResult,
       noncesResult,
       versionResult,
     ] = (await Promise.allSettled(
@@ -493,13 +548,15 @@ const getContractData = async (
       PromiseSettledResult<Hex>,
       PromiseSettledResult<Hex>,
       PromiseSettledResult<bigint>,
+      PromiseSettledResult<bigint>,
       PromiseSettledResult<string>,
     ]
 
+    const nonce = nonceFromSettled(permitNoncesResult, noncesResult)
     if (
       nameResult.status !== 'fulfilled' ||
       domainSeparatorResult.status !== 'fulfilled' ||
-      noncesResult.status !== 'fulfilled'
+      nonce === undefined
     ) {
       return undefined
     }
@@ -528,7 +585,7 @@ const getContractData = async (
         permitTypehashResult.status === 'fulfilled'
           ? permitTypehashResult.value
           : undefined,
-      nonce: noncesResult.value,
+      nonce,
       version,
     }
   } catch {

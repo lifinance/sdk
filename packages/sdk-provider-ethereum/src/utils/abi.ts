@@ -11,6 +11,7 @@ export const eip2612Abi: Abi = parseAbi([
   'function permit(address, address, uint256, uint256, uint8, bytes32, bytes32) external',
   'function DOMAIN_SEPARATOR() external view returns (bytes32)',
   'function nonces(address) external view returns (uint256)',
+  'function permitNonces(address) external view returns (uint256)',
   'function name() external view returns (string)',
   'function version() external view returns (string)',
   'function PERMIT_TYPEHASH() external view returns (bytes32)',
