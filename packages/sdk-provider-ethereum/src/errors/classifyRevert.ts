@@ -91,66 +91,88 @@ const selectorsOf = (output: Hex): string[] => {
   return selectors
 }
 
-interface RevertEvidence {
-  messages: string[]
-  selectors: string[]
-}
-
-const collectFrames = (
-  frames: unknown,
-  evidence: RevertEvidence,
-  depth = 0
-): void => {
-  if (!Array.isArray(frames) || depth > 32) {
-    return
-  }
-  for (const frame of frames) {
-    if (!frame || typeof frame !== 'object' || !frame.error) {
-      continue
-    }
-    if (typeof frame.errorMessage === 'string') {
-      evidence.messages.push(frame.errorMessage)
-    }
-    if (typeof frame.output === 'string' && frame.output.startsWith('0x')) {
-      evidence.selectors.push(...selectorsOf(frame.output as Hex))
-    }
-    collectFrames(frame.calls, evidence, depth + 1)
-  }
+interface TraceFrame {
+  /** Position in the call tree: child indexes from the root, absent for the root. */
+  trace_address?: number[] | null
+  /** Number of direct child calls. */
+  subtraces?: number | null
+  error?: string
+  errorMessage?: string
+  output?: string
 }
 
 /**
- * Classifies why a transaction reverted from its Tenderly details: the
- * top-level error message and every failed call of the trace, so a reason
- * nested deep in the route still counts.
+ * The failed calls that made the transaction revert, outermost first. A
+ * contract reverts right after the call that made it fail, so each step takes
+ * the last child for as long as it failed. A failed call the route recovered
+ * from (a `try/catch` around a permit, for example) is not on this path.
  */
-export const classifyRevert = (details: unknown): RevertKind | undefined => {
-  if (!details || typeof details !== 'object') {
-    return undefined
+const getRevertPath = (callTrace: unknown): TraceFrame[] => {
+  if (!Array.isArray(callTrace)) {
+    return []
   }
-  const { error_message, error_info, call_trace } = details as Record<
-    string,
-    any
-  >
-  const evidence: RevertEvidence = { messages: [], selectors: [] }
-  for (const message of [error_message, error_info?.error_message]) {
-    if (typeof message === 'string') {
-      evidence.messages.push(message)
+  const frames = new Map<string, TraceFrame>()
+  for (const frame of callTrace) {
+    if (frame && typeof frame === 'object') {
+      frames.set((frame.trace_address ?? []).join(), frame)
     }
   }
-  collectFrames(call_trace, evidence)
+  const path: TraceFrame[] = []
+  const address: number[] = []
+  let frame = frames.get('')
+  while (frame?.error) {
+    path.push(frame)
+    if (!frame.subtraces) {
+      break
+    }
+    address.push(frame.subtraces - 1)
+    frame = frames.get(address.join())
+  }
+  return path
+}
 
-  const messages = evidence.messages.map((message) => message.toLowerCase())
-  const matches = (reasons: string[], selectors: Set<string>): boolean =>
-    messages.some((message) =>
-      reasons.some((reason) => message.includes(reason))
-    ) || evidence.selectors.some((selector) => selectors.has(selector))
+const classifyReason = (
+  message: unknown,
+  output?: unknown
+): RevertKind | undefined => {
+  const text = typeof message === 'string' ? message.toLowerCase() : ''
+  const selectors =
+    typeof output === 'string' && output.startsWith('0x')
+      ? selectorsOf(output as Hex)
+      : []
+  const matches = (reasons: string[], known: Set<string>): boolean =>
+    reasons.some((reason) => text.includes(reason)) ||
+    selectors.some((selector) => known.has(selector))
 
-  // An expired quote or signature fails before the swap could check its output.
   if (matches(EXPIRED_REASONS, EXPIRED_SELECTORS)) {
     return 'expired'
   }
   if (matches(SLIPPAGE_REASONS, SLIPPAGE_SELECTORS)) {
     return 'slippage'
+  }
+  return undefined
+}
+
+/**
+ * Classifies why a transaction reverted from its Tenderly details. Contracts
+ * often replace a nested reason with their own, so every call on the revert
+ * path counts, and the outermost reason we know wins.
+ */
+export const classifyRevert = (details: unknown): RevertKind | undefined => {
+  if (!details || typeof details !== 'object') {
+    return undefined
+  }
+  const { error_message, call_trace } = details as Record<string, unknown>
+  const path = getRevertPath(call_trace)
+  // Only without a trace: the top-level message can come from any failed call.
+  if (!path.length) {
+    return classifyReason(error_message)
+  }
+  for (const { errorMessage, output } of path) {
+    const kind = classifyReason(errorMessage, output)
+    if (kind) {
+      return kind
+    }
   }
   return undefined
 }
