@@ -21,6 +21,7 @@ vi.mock('../../client/publicClient.js')
 vi.mock('../../actions/waitForTransactionReceipt.js')
 vi.mock('../../actions/waitForRelayedTransactionReceipt.js')
 
+import { LiFiErrorCode, type SDKError } from '@lifi/sdk'
 import type { Hex } from 'viem'
 import {
   APPROVAL_ADDRESS,
@@ -34,6 +35,7 @@ import {
   FROM_TOKEN_ADDRESS,
   LIFI_PERMIT2_PROXY,
   type Scenario,
+  type ScenarioOptions,
   WALLET_SIGNATURE,
 } from './harness.mock.js'
 
@@ -48,6 +50,26 @@ const buildNativePermitScenario = (): Scenario =>
     nativePermitSupported: true,
     accountCode: '0x',
   })
+
+/** Fails the first `eth_getCode` that follows a wallet signature. */
+const failCodeReadAfterSigning = (): Pick<
+  ScenarioOptions,
+  'beforeGetCode' | 'onSignTypedData'
+> => {
+  let failNextRead = false
+  return {
+    onSignTypedData: async () => {
+      failNextRead = true
+      return WALLET_SIGNATURE
+    },
+    beforeGetCode: () => {
+      if (failNextRead) {
+        failNextRead = false
+        throw new Error('rpc down')
+      }
+    },
+  }
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -175,5 +197,98 @@ describe('JUMEMB-250 — an EIP-7702 owner whose delegate rejects its own permit
 
     expect(sent[1].to).toBe(APPROVAL_ADDRESS)
     expect(sent[1].data).toBe(buildTransactionRequest().data)
+  })
+})
+
+describe('a failed code read right after signing', () => {
+  it('keeps the native permit of an EOA', async () => {
+    const scenario = createScenario({
+      step: buildStep({ transactionRequest: buildTransactionRequest() }),
+      allowance: 0n,
+      nativePermitSupported: true,
+      accountCode: '0x',
+      ...failCodeReadAfterSigning(),
+    })
+
+    await scenario.run()
+
+    const sent = scenario.events('sendTransaction')
+    expect(sent.map((event) => event.to)).toEqual([LIFI_PERMIT2_PROXY])
+    expect(decodePermit2ProxyCall(sent[0].data as Hex).functionName).toBe(
+      'callDiamondWithEIP2612Signature'
+    )
+  })
+})
+
+describe('JUMEMB-250 — a relayed step whose owner rejects its own permit', () => {
+  it.each([
+    ['rejects', false, '0xef010036d3cbd800000000000000000000000000000003'],
+    ['accepts', true, '0xef010036d3cbd800000000000000000000000000000005'],
+  ] as const)(
+    'fails before the Permit2 approval, on a retry too, when the token %s the permit',
+    async (_name, tokenPermitIgnoresErc1271, accountCode) => {
+      const scenario = createScenario({
+        step: buildStep({ executionType: 'message' }),
+        allowance: 0n,
+        nativePermitSupported: true,
+        accountCode,
+        erc1271Response: `0xffffffff${'00'.repeat(28)}`,
+        tokenPermitIgnoresErc1271,
+      })
+
+      const error = (await scenario.runExpectingFailure()) as SDKError
+
+      expect(error.code).toBe(LiFiErrorCode.TransactionUnprepared)
+      expect(error.message).toMatch(/rejects its own signatures/)
+
+      await expect(scenario.retry()).rejects.toMatchObject({
+        code: LiFiErrorCode.TransactionUnprepared,
+      })
+
+      // One prompt over both runs: the retry fails before it asks again.
+      expect(
+        scenario.events('signTypedData').map((event) => event.primaryType)
+      ).toEqual(['Permit'])
+      expect(scenario.events('sendTransaction')).toEqual([])
+      expect(scenario.events('relayTransaction')).toEqual([])
+    }
+  )
+})
+
+describe('JUMEMB-250 — a token that ignores the delegate that rejects the permit', () => {
+  const OWNER_CODE = '0xef010036d3cbd800000000000000000000000000000004'
+  const run = async (tokenPermitIgnoresErc1271: boolean): Promise<Scenario> => {
+    const scenario = createScenario({
+      step: buildStep({ transactionRequest: buildTransactionRequest() }),
+      allowance: 0n,
+      nativePermitSupported: true,
+      accountCode: OWNER_CODE,
+      erc1271Response: `0xffffffff${'00'.repeat(28)}`,
+      tokenPermitIgnoresErc1271,
+    })
+    await scenario.run()
+    return scenario
+  }
+
+  it('keeps the permit, also on the next swap', async () => {
+    for (const scenario of [await run(true), await run(true)]) {
+      expect(
+        scenario.events('signTypedData').map((event) => event.primaryType)
+      ).toEqual(['Permit'])
+      expect(scenario.events('sendTransaction').map((e) => e.to)).toEqual([
+        LIFI_PERMIT2_PROXY,
+      ])
+    }
+  })
+
+  it('does not ask again for a permit the token rejected', async () => {
+    await run(false)
+    const next = await run(false)
+
+    expect(next.events('signTypedData')).toEqual([])
+    expect(next.events('sendTransaction').map((e) => e.to)).toEqual([
+      FROM_TOKEN_ADDRESS,
+      APPROVAL_ADDRESS,
+    ])
   })
 })

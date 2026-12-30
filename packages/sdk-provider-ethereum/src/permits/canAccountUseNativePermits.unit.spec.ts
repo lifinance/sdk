@@ -15,6 +15,7 @@ import { canAccountUseNativePermits } from './canAccountUseNativePermits.js'
 
 const sdkClient = {} as SDKClient
 const ADDRESS = '0xaaaa000000000000000000000000000000000001' as Address
+const TOKEN = '0xaf88d065e77c8cc2239327c5edb3a432268e5831' as Address
 const CHAIN_ID = 42161
 
 const ALCHEMY_7702 =
@@ -26,6 +27,7 @@ const subject = () =>
   canAccountUseNativePermits(sdkClient, {
     chainId: CHAIN_ID,
     address: ADDRESS,
+    tokenAddress: TOKEN,
   })
 
 beforeEach(() => {

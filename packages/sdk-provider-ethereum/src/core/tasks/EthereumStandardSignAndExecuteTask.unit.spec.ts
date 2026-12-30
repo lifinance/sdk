@@ -160,7 +160,7 @@ beforeEach(() => {
     message: { nonce: 1n, deadline: 2n },
     signature: SIGNATURE,
   } as never)
-  vi.mocked(verifyOwnerSignature).mockResolvedValue(true)
+  vi.mocked(verifyOwnerSignature).mockResolvedValue('accepted')
   vi.mocked(encodePermit2Data).mockReturnValue(WRAPPED_CALLDATA)
   vi.mocked(encodeNativePermitData).mockReturnValue(WRAPPED_CALLDATA)
   vi.mocked(estimateTransactionRequest).mockImplementation(
@@ -348,7 +348,7 @@ describe('EthereumStandardSignAndExecuteTask.run Permit2 signature the owner rej
   })
 
   it('approves the regular spender and sends the call without the permit', async () => {
-    vi.mocked(verifyOwnerSignature).mockResolvedValue(false)
+    vi.mocked(verifyOwnerSignature).mockResolvedValue('rejected')
     const allowanceRun = vi
       .spyOn(TaskPipeline.prototype, 'run')
       .mockResolvedValue({ status: 'COMPLETED' })
@@ -370,7 +370,7 @@ describe('EthereumStandardSignAndExecuteTask.run Permit2 signature the owner rej
   })
 
   it('pauses without sending when the approval pauses', async () => {
-    vi.mocked(verifyOwnerSignature).mockResolvedValue(false)
+    vi.mocked(verifyOwnerSignature).mockResolvedValue('rejected')
     vi.spyOn(TaskPipeline.prototype, 'run').mockResolvedValue({
       status: 'PAUSED',
     })

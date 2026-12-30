@@ -105,7 +105,7 @@ import {
   type TypedDataPrimaryType,
 } from '@lifi/sdk'
 import type { Address, Client, Hash, Hex } from 'viem'
-import { decodeFunctionData } from 'viem'
+import { decodeFunctionData, ExecutionRevertedError } from 'viem'
 import type { Mock } from 'vitest'
 import { waitForRelayedTransactionReceipt } from '../../actions/waitForRelayedTransactionReceipt.js'
 import { waitForTransactionReceipt } from '../../actions/waitForTransactionReceipt.js'
@@ -516,6 +516,8 @@ export interface ScenarioOptions {
 
   /** `eth_getCode` for the signer: `'0x'` is an EOA. */
   accountCode?: Hex
+  /** Called on every `eth_getCode`. Throw to model a failed read. */
+  beforeGetCode?: () => void
   /** `wallet_getCapabilities` answer for the source chain (EIP-5792). */
   capabilities?: Record<string, unknown>
   /**
@@ -527,6 +529,11 @@ export interface ScenarioOptions {
   nativePermitSupported?: boolean
   /** ERC-1271 probe result; `'revert'` makes `isValidSignature` throw. */
   erc1271Response?: Hex | 'revert'
+  /**
+   * The source token's `permit` only recovers the signer, like OpenZeppelin's
+   * `ERC20Permit`. By default it asks an owner with code through ERC-1271.
+   */
+  tokenPermitIgnoresErc1271?: boolean
   /** Forwarded to `EthereumProvider`, i.e. the execution context flag. */
   disableMessageSigning?: boolean
   /**
@@ -807,10 +814,22 @@ export const createScenario = (options: ScenarioOptions): Scenario => {
 
   const getCode = async ({ address }: { address: Address }): Promise<Hex> => {
     record({ kind: 'getCode', address })
+    options.beforeGetCode?.()
     return accountCode
   }
 
-  const call = async (): Promise<{ data: Hex }> => {
+  const call = async ({ to }: { to?: Address }): Promise<{ data?: Hex }> => {
+    if (to?.toLowerCase() === FROM_TOKEN_ADDRESS.toLowerCase()) {
+      if (
+        options.tokenPermitIgnoresErc1271 ||
+        erc1271Response === ERC1271_ACCEPTED
+      ) {
+        return { data: undefined }
+      }
+      throw new ExecutionRevertedError({
+        message: 'execution reverted: EIP2612: invalid signature',
+      })
+    }
     if (erc1271Response === 'revert') {
       throw new Error('Account reverted the ERC-1271 probe.')
     }

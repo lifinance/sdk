@@ -2,4 +2,4 @@
 "@lifi/sdk-provider-ethereum": patch
 ---
 
-Check a native permit or Permit2 signature with the owner's ERC-1271 `isValidSignature` before using it, and fall back to an approval when an EIP-7702 delegate rejects it. Stop before sending a permit transaction whose gas estimate reverts.
+Check a native permit or Permit2 signature before using it, and fall back to an approval when an EIP-7702 delegate makes the token or Permit2 reject it. A relayed step, which has no such fallback, fails before the approval. Stop before sending a permit transaction whose gas estimate reverts.

@@ -10,8 +10,8 @@ vi.mock('../../actions/isBatchingSupported.js', () => ({
   isBatchingSupported: vi.fn(),
 }))
 
-vi.mock('../../permits/verifyOwnerSignature.js', () => ({
-  verifyOwnerSignature: vi.fn(),
+vi.mock('../../permits/verifyNativePermit.js', () => ({
+  verifyNativePermit: vi.fn(),
 }))
 
 vi.mock('viem/actions', async (importOriginal) => {
@@ -24,7 +24,7 @@ vi.mock('viem/actions', async (importOriginal) => {
 
 import { signTypedData } from 'viem/actions'
 import { isBatchingSupported } from '../../actions/isBatchingSupported.js'
-import { verifyOwnerSignature } from '../../permits/verifyOwnerSignature.js'
+import { verifyNativePermit } from '../../permits/verifyNativePermit.js'
 import type { EthereumStepExecutorContext } from '../../types.js'
 import { getActionWithFallback } from '../../utils/getActionWithFallback.js'
 import { EthereumCheckAllowanceTask } from './EthereumCheckAllowanceTask.js'
@@ -132,7 +132,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(isBatchingSupported).mockResolvedValue(false)
   vi.mocked(getActionWithFallback).mockResolvedValue(buildNativePermitData())
-  vi.mocked(verifyOwnerSignature).mockResolvedValue(true)
+  vi.mocked(verifyNativePermit).mockResolvedValue('accepted')
 })
 
 describe('EthereumNativePermitTask.run', () => {
@@ -168,7 +168,7 @@ describe('EthereumNativePermitTask.run', () => {
 
   it('drops the permit and re-checks the allowance for the regular spender when the owner rejects its signature (JUMEMB-250)', async () => {
     vi.mocked(signTypedData).mockResolvedValue(SIGNATURE)
-    vi.mocked(verifyOwnerSignature).mockResolvedValue(false)
+    vi.mocked(verifyNativePermit).mockResolvedValue('rejected')
     const allowanceContext = { hasSufficientAllowance: false }
     const checkAllowance = vi
       .spyOn(EthereumCheckAllowanceTask.prototype, 'run')
@@ -177,10 +177,11 @@ describe('EthereumNativePermitTask.run', () => {
 
     const result = await task.run(context)
 
-    expect(verifyOwnerSignature).toHaveBeenCalledWith(context.client, {
+    expect(verifyNativePermit).toHaveBeenCalledWith(context.client, {
       chainId: SOURCE_CHAIN,
       address: FROM_ADDRESS,
-      typedData: expect.objectContaining({ signature: SIGNATURE }),
+      tokenAddress: expect.any(String),
+      permit: expect.objectContaining({ signature: SIGNATURE }),
     })
     expect(await context.permit2SignerSupported).toBe(false)
     expect(checkAllowance).toHaveBeenCalledWith(context)

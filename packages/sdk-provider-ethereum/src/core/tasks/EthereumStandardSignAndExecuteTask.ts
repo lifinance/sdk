@@ -97,12 +97,12 @@ export class EthereumStandardSignAndExecuteTask extends BaseStepExecutionTask {
         amount: BigInt(step.action.fromAmount),
         data: transactionRequest.data as Hex,
       })
-      const isSignatureAccepted = await verifyOwnerSignature(client, {
+      const signatureVerdict = await verifyOwnerSignature(client, {
         chainId: fromChain.id,
         address: updatedClient.account!.address,
         typedData: permit2Signature,
       })
-      if (isSignatureAccepted) {
+      if (signatureVerdict !== 'rejected') {
         transactionRequest.data = encodePermit2Data(
           step.action.fromToken.address as Address,
           BigInt(step.action.fromAmount),

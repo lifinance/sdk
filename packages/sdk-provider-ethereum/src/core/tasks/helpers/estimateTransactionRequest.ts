@@ -4,26 +4,12 @@ import {
   TransactionError,
   type TransactionParameters,
 } from '@lifi/sdk'
-import {
-  type Address,
-  BaseError,
-  type Client,
-  ExecutionRevertedError,
-  type Hex,
-} from 'viem'
+import type { Address, Client, Hex } from 'viem'
 import { estimateGas } from 'viem/actions'
 import { getActionWithFallback } from '../../../utils/getActionWithFallback.js'
+import { isExecutionReverted } from '../../../utils/isExecutionReverted.js'
 
 const GAS_ESTIMATION_BUFFER = 300_000n
-
-// viem also maps geth's "gas required exceeds allowance" (low balance) to ExecutionRevertedError.
-const isExecutionReverted = (error: unknown): boolean =>
-  error instanceof BaseError &&
-  !!error.walk(
-    (cause) =>
-      cause instanceof ExecutionRevertedError &&
-      !/gas required exceeds allowance/i.test(cause.message)
-  )
 
 export const estimateTransactionRequest = async (
   client: SDKClient,

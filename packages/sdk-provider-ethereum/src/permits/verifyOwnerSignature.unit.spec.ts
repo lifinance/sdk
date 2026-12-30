@@ -1,5 +1,12 @@
 import type { SDKClient, SignedTypedData } from '@lifi/sdk'
-import { type Address, decodeFunctionData, hashTypedData, type Hex } from 'viem'
+import {
+  type Address,
+  CallExecutionError,
+  decodeFunctionData,
+  ExecutionRevertedError,
+  hashTypedData,
+  type Hex,
+} from 'viem'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../actions/getAccountCode.js', () => ({
@@ -12,10 +19,12 @@ import { call } from 'viem/actions'
 import { getAccountCode } from '../actions/getAccountCode.js'
 import { getPublicClient } from '../client/publicClient.js'
 import { ERC1271_ABI } from './acceptsRawEcdsaSignature.js'
-import { canAccountUseNativePermits } from './canAccountUseNativePermits.js'
 import { canAccountUsePermit2 } from './canAccountUsePermit2.js'
 import { eip2612Types } from './constants.js'
-import { verifyOwnerSignature } from './verifyOwnerSignature.js'
+import {
+  hasRejectedOwnerSignature,
+  verifyOwnerSignature,
+} from './verifyOwnerSignature.js'
 
 const client = {} as SDKClient
 const CHAIN_ID = 42161
@@ -70,7 +79,7 @@ describe('verifyOwnerSignature', () => {
   it('accepts an EOA signature without a call (the verifier uses ecrecover)', async () => {
     vi.mocked(getAccountCode).mockResolvedValue('0x')
 
-    expect(await verify(nextOwner())).toBe(true)
+    expect(await verify(nextOwner())).toBe('accepted')
     expect(call).not.toHaveBeenCalled()
   })
 
@@ -79,7 +88,7 @@ describe('verifyOwnerSignature', () => {
     vi.mocked(getAccountCode).mockResolvedValue(DELEGATE_7702)
     vi.mocked(call).mockResolvedValue({ data: MAGIC_VALUE })
 
-    expect(await verify(owner)).toBe(true)
+    expect(await verify(owner)).toBe('accepted')
 
     const { to, data } = vi.mocked(call).mock.calls[0][1] as {
       to: Address
@@ -93,19 +102,17 @@ describe('verifyOwnerSignature', () => {
     ])
   })
 
-  it('rejects a 7702 owner whose delegate returns a non-magic value, and stops offering it permits', async () => {
+  it('rejects a 7702 owner whose delegate returns a non-magic value, and stops offering it Permit2', async () => {
     const owner = nextOwner()
     vi.mocked(getAccountCode).mockResolvedValue(DELEGATE_7702)
     // The probe signature gets the same answer, so the probe let it through.
     vi.mocked(call).mockResolvedValue({ data: SIG_VALIDATION_FAILED })
     const params = { chainId: CHAIN_ID, address: owner }
     expect(await canAccountUsePermit2(client, params)).toBe(true)
-    expect(await canAccountUseNativePermits(client, params)).toBe(true)
 
-    expect(await verify(owner)).toBe(false)
+    expect(await verify(owner)).toBe('rejected')
 
     expect(await canAccountUsePermit2(client, params)).toBe(false)
-    expect(await canAccountUseNativePermits(client, params)).toBe(false)
   })
 
   it('checks the account again once it delegates elsewhere', async () => {
@@ -123,12 +130,26 @@ describe('verifyOwnerSignature', () => {
     ).toBe(true)
   })
 
-  it('returns false on an RPC failure without remembering a rejection', async () => {
+  it('counts a revert of isValidSignature as a rejection', async () => {
+    const owner = nextOwner()
+    vi.mocked(getAccountCode).mockResolvedValue(DELEGATE_7702)
+    vi.mocked(call).mockRejectedValueOnce(
+      new CallExecutionError(
+        new ExecutionRevertedError({ message: 'execution reverted' }),
+        {}
+      )
+    )
+
+    expect(await verify(owner)).toBe('rejected')
+    expect(hasRejectedOwnerSignature(CHAIN_ID, owner, DELEGATE_7702)).toBe(true)
+  })
+
+  it('returns unknown on an RPC failure without remembering a rejection', async () => {
     const owner = nextOwner()
     vi.mocked(getAccountCode).mockResolvedValue(DELEGATE_7702)
     vi.mocked(call).mockRejectedValueOnce(new Error('rpc down'))
 
-    expect(await verify(owner)).toBe(false)
+    expect(await verify(owner)).toBe('unknown')
 
     vi.mocked(call).mockResolvedValue({ data: SIG_VALIDATION_FAILED })
     expect(
@@ -136,10 +157,10 @@ describe('verifyOwnerSignature', () => {
     ).toBe(true)
   })
 
-  it('returns false when the code lookup fails', async () => {
+  it('returns unknown when the code lookup fails', async () => {
     vi.mocked(getAccountCode).mockResolvedValue(undefined)
 
-    expect(await verify(nextOwner())).toBe(false)
+    expect(await verify(nextOwner())).toBe('unknown')
     expect(call).not.toHaveBeenCalled()
   })
 })
