@@ -1,6 +1,6 @@
 import type { SDKClient } from '@lifi/sdk'
 import type { SuiGrpcClient } from '@mysten/sui/grpc'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // Records the base URL of every Sui client the module builds.
 const { built } = vi.hoisted(() => ({ built: [] as string[] }))
@@ -30,6 +30,10 @@ const unavailable = async (): Promise<never> => {
 
 beforeEach(() => {
   built.length = 0
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe('callSuiWithRetry', () => {
@@ -79,6 +83,68 @@ describe('callSuiWithRetry', () => {
     ).rejects.toThrow('unavailable')
 
     expect(reached).toEqual([tenantB, tenantBBackup])
+  })
+
+  it('moves on from a URL that does not answer within the timeout', async () => {
+    vi.useFakeTimers()
+    const hung = 'https://sui-hung.test'
+    const next = 'https://sui-next.test'
+    const reached: string[] = []
+
+    const result = callSuiWithRetry(
+      sdkClient([hung, next]),
+      (suiClient) => {
+        reached.push(baseUrlOf(suiClient))
+        return baseUrlOf(suiClient) === hung
+          ? new Promise<never>(() => {})
+          : Promise.resolve('ok')
+      },
+      { timeout: 5_000 }
+    )
+    await vi.advanceTimersByTimeAsync(5_000)
+
+    await expect(result).resolves.toBe('ok')
+    expect(reached).toEqual([hung, next])
+  })
+
+  it('aborts the request of a URL that timed out', async () => {
+    vi.useFakeTimers()
+    const hung = 'https://sui-hung-abort.test'
+    const signals: AbortSignal[] = []
+
+    const result = callSuiWithRetry(
+      sdkClient([hung, 'https://sui-next-abort.test']),
+      (suiClient, signal) => {
+        signals.push(signal)
+        return baseUrlOf(suiClient) === hung
+          ? new Promise<never>(() => {})
+          : Promise.resolve('ok')
+      },
+      { timeout: 5_000 }
+    )
+    await vi.advanceTimersByTimeAsync(5_000)
+
+    await expect(result).resolves.toBe('ok')
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false])
+  })
+
+  it('waits for a URL when no timeout is set', async () => {
+    vi.useFakeTimers()
+    const reached: string[] = []
+
+    const result = callSuiWithRetry(
+      sdkClient(['https://sui-wait.test', 'https://sui-wait-next.test']),
+      (suiClient) => {
+        reached.push(baseUrlOf(suiClient))
+        return new Promise<string>((resolve) =>
+          setTimeout(() => resolve('ok'), 60_000)
+        )
+      }
+    )
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    await expect(result).resolves.toBe('ok')
+    expect(reached).toEqual(['https://sui-wait.test'])
   })
 
   it('throws a clear error when the SDK client has no Sui RPC URLs', async () => {
