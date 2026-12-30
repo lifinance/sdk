@@ -369,6 +369,99 @@ describe('parseEVMStepErrors', () => {
     })
   })
 
+  describe('when the transaction reverted on chain', () => {
+    const step = { action: { fromChainId: 42161 } } as LiFiStep
+    const action = {
+      txHash:
+        '0x1a6b84d8d7cbcc72e76be7c40a40a70158e52292907959ac67e904a5488d9d29',
+    } as ExecutionAction
+    const revertedError = () =>
+      new TransactionError(
+        LiFiErrorCode.TransactionFailed,
+        ErrorMessage.TransactionReverted,
+        undefined,
+        { final: true }
+      )
+    const tenderlyTx = (frame: Record<string, unknown>) => ({
+      error_message: 'execution reverted',
+      error_info: { error_message: 'execution reverted' },
+      call_trace: [
+        { call_type: 'CALL', error: 'execution reverted', ...frame },
+      ],
+    })
+
+    it.each([
+      {
+        kind: 'a slippage revert',
+        details: tenderlyTx({ output: '0x39d35496' }),
+        code: LiFiErrorCode.SlippageError,
+        message:
+          'The price moved beyond your slippage tolerance before the transaction was mined.',
+      },
+      {
+        kind: 'an expired signature',
+        details: tenderlyTx({ output: '0x0819bdcd' }),
+        code: LiFiErrorCode.TransactionExpired,
+        message:
+          'The quote or signature expired before the transaction was mined.',
+      },
+    ])(
+      'names $kind and keeps the revert as the cause',
+      async ({ details, code, message }) => {
+        vi.spyOn(helpers, 'fetchTxErrorDetails').mockResolvedValue(details)
+        const error = revertedError()
+
+        const parsedError = await parseEthereumErrors(error, step, action)
+
+        assertSDKError(parsedError)
+        expect(parsedError.code).toBe(code)
+        expect(parsedError.cause).toBeInstanceOf(TransactionError)
+        expect(parsedError.cause.message).toBe(message)
+        expect(parsedError.cause.cause).toBe(error)
+        expect(parsedError.action).toBe(action)
+        expect(isFinalTransactionError(parsedError)).toBe(true)
+        expect(helpers.fetchTxErrorDetails).toHaveBeenCalledWith(
+          action.txHash,
+          step.action.fromChainId
+        )
+      }
+    )
+
+    it.each([
+      {
+        kind: 'an unknown revert',
+        details: tenderlyTx({ output: '0x82b42900' }),
+      },
+      { kind: 'no Tenderly details', details: undefined },
+    ])('keeps the reverted error for $kind', async ({ details }) => {
+      vi.spyOn(helpers, 'fetchTxErrorDetails').mockResolvedValue(details)
+      const error = revertedError()
+
+      const parsedError = await parseEthereumErrors(error, step, action)
+
+      assertSDKError(parsedError)
+      expect(parsedError.cause).toBe(error)
+      expect(parsedError.code).toBe(LiFiErrorCode.TransactionFailed)
+      expect(isFinalTransactionError(parsedError)).toBe(true)
+    })
+
+    it('reports out of gas first, even with a slippage reason in the trace', async () => {
+      vi.spyOn(helpers, 'fetchTxErrorDetails').mockResolvedValue({
+        ...tenderlyTx({ errorMessage: 'Too little received' }),
+        error_message: 'out of gas',
+      })
+
+      const parsedError = await parseEthereumErrors(
+        revertedError(),
+        step,
+        action
+      )
+
+      assertSDKError(parsedError)
+      expect(parsedError.code).toBe(LiFiErrorCode.GasLimitError)
+    })
+  })
+
   describe('when the chain switch fails', () => {
     it.each([
       {

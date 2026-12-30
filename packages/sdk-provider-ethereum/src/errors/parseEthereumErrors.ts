@@ -13,6 +13,7 @@ import {
   UnknownError,
 } from '@lifi/sdk'
 import { AtomicReadyWalletRejectedUpgradeError } from 'viem'
+import { classifyRevert } from './classifyRevert.js'
 
 export const parseEthereumErrors = async (
   e: Error,
@@ -141,6 +142,23 @@ const handleSpecificErrors = async (
         ErrorMessage.GasLimitLow,
         e
       )
+    }
+
+    switch (classifyRevert(response)) {
+      case 'slippage':
+        return new TransactionError(
+          LiFiErrorCode.SlippageError,
+          'The price moved beyond your slippage tolerance before the transaction was mined.',
+          e,
+          { final: true }
+        )
+      case 'expired':
+        return new TransactionError(
+          LiFiErrorCode.TransactionExpired,
+          'The quote or signature expired before the transaction was mined.',
+          e,
+          { final: true }
+        )
     }
   }
 
