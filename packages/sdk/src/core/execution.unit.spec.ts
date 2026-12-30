@@ -1,3 +1,4 @@
+import { ChainType, type Token } from '@lifi/types'
 import type { Mock } from 'vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ExecuteStepRetryError } from '../errors/errors.js'
@@ -7,6 +8,7 @@ import type {
   LiFiStepExtended,
   RouteExtended,
   SDKClient,
+  SDKProvider,
   StepExecutor,
 } from '../types/core.js'
 import {
@@ -503,9 +505,19 @@ describe('a later step', () => {
     executionState.delete(routeId)
   })
 
+  const token = (address: string): Partial<Token> => ({ address })
+  const swapAction = {
+    fromChainId: 1,
+    toChainId: 1,
+    fromToken: token('0xaaa'),
+    toToken: token('0xbbb'),
+  }
+  const approvalAction = { ...swapAction, toToken: token('0xaaa') }
+
   /** Runs a route whose first step is done and received `receivedAmount`. */
   const runSecondStep = async (
-    receivedAmount: string | undefined
+    receivedAmount: string | undefined,
+    firstAction: object = swapAction
   ): Promise<Partial<LiFiStepExtended>> => {
     let seen: Partial<LiFiStepExtended> = {}
     const executor: StepExecutor = {
@@ -538,7 +550,7 @@ describe('a later step', () => {
       steps: [
         {
           id: 'step-1',
-          action: { fromAddress: '0xabc', fromAmount: '500' },
+          action: { ...firstAction, fromAddress: '0xabc', fromAmount: '500' },
           execution: {
             startedAt: 0,
             status: 'DONE',
@@ -548,7 +560,7 @@ describe('a later step', () => {
         },
         {
           id: 'step-2',
-          action: { fromAddress: '0xabc', fromAmount: '1000' },
+          action: { ...swapAction, fromAddress: '0xabc', fromAmount: '1000' },
           includedSteps: [{ action: { fromAmount: '1000' } }],
           transactionRequest: { data: '0xquoted' },
         },
@@ -585,9 +597,327 @@ describe('a later step', () => {
     expect(seen.action?.fromAmount).toBe('1000')
     expect(seen.transactionRequest).toBeUndefined()
   })
+
+  // The API cannot build the transaction of a multi-swap step again. The
+  // approval can be for another token, so its amount says nothing.
+  it.each(['1000', '999', undefined])(
+    'keeps the transaction request and the amount of the route after an approval (received: %s)',
+    async (receivedAmount) => {
+      const seen = await runSecondStep(receivedAmount, approvalAction)
+
+      expect(seen.action?.fromAmount).toBe('1000')
+      expect(seen.includedSteps?.[0].action.fromAmount).toBe('1000')
+      expect(seen.transactionRequest).toEqual({ data: '0xquoted' })
+    }
+  )
+
+  /**
+   * Runs approval + swap (or the swap alone) until the swap fails, then runs
+   * the stored route again. Returns the swap's transaction request at the start
+   * of each run.
+   */
+  const failAndRunAgain = async (
+    quoted: { data: string } | undefined,
+    runAgain: typeof executeRoute = executeRoute,
+    swapOnly = false
+  ): Promise<unknown[]> => {
+    const seen: unknown[] = []
+    let stored: RouteExtended | undefined
+    const executor: StepExecutor = {
+      allowUserInteraction: true,
+      allowExecution: true,
+      setInteraction: (): void => {},
+      executeStep: async (
+        _client: SDKClient,
+        step: LiFiStepExtended
+      ): Promise<LiFiStepExtended> => {
+        const isSwap = step.id === 'swap'
+        if (isSwap) {
+          seen.push(step.transactionRequest)
+          step.transactionRequest ??= { data: '0xfetched' }
+        }
+        const failed = isSwap && seen.length === 1
+        step.execution = {
+          startedAt: 0,
+          status: failed ? 'FAILED' : 'DONE',
+          actions: [],
+          toAmount: '500',
+        }
+        if (failed) {
+          stored = JSON.parse(
+            JSON.stringify(executionState.get(routeId)?.route)
+          )
+          throw new Error('rejected')
+        }
+        return step
+      },
+    }
+    const client = {
+      providers: [
+        {
+          type: ChainType.EVM,
+          isAddress: (): boolean => true,
+          getStepExecutor: async (): Promise<StepExecutor> => executor,
+        },
+      ],
+    } as unknown as SDKClient
+    const route = {
+      id: routeId,
+      steps: [
+        {
+          id: 'approve',
+          action: { ...approvalAction, fromAddress: '0xabc' },
+          transactionRequest: quoted && { data: '0xapprove' },
+        },
+        {
+          id: 'swap',
+          action: { ...swapAction, fromAddress: '0xabc' },
+          transactionRequest: quoted,
+        },
+      ].slice(swapOnly ? 1 : 0),
+    } as unknown as RouteExtended
+
+    await expect(executeRoute(client, route)).rejects.toThrow('rejected')
+    executionState.delete(routeId)
+    executor.allowExecution = true
+    await runAgain(client, stored!)
+    return seen
+  }
+
+  it('keeps the transaction request of the route when a failed route runs again', async () => {
+    expect(await failAndRunAgain({ data: '0xquoted' })).toEqual([
+      { data: '0xquoted' },
+      { data: '0xquoted' },
+    ])
+  })
+
+  it('drops the transaction request it fetched when a failed route runs again', async () => {
+    expect(await failAndRunAgain(undefined)).toEqual([undefined, undefined])
+  })
+
+  describe.each([
+    ['approval + swap', false],
+    ['single step', true],
+  ])('"Try again" (resumeRoute), %s', (_name, swapOnly) => {
+    it('keeps the transaction request of the route', async () => {
+      expect(
+        await failAndRunAgain({ data: '0xquoted' }, resumeRoute, swapOnly)
+      ).toEqual([{ data: '0xquoted' }, { data: '0xquoted' }])
+    })
+
+    it('drops the transaction request it fetched', async () => {
+      expect(await failAndRunAgain(undefined, resumeRoute, swapOnly)).toEqual([
+        undefined,
+        undefined,
+      ])
+    })
+  })
+
+  type StartedStep = {
+    id: string
+    fromAmount: string
+    data: unknown
+  }
+
+  /**
+   * Runs `route` and returns every step as it started. A step without a
+   * transaction gets one, as the prepare task does. Every step receives '500'.
+   */
+  const runRoute = async (
+    route: RouteExtended,
+    tryExecuteBatchedSteps?: SDKProvider['tryExecuteBatchedSteps']
+  ): Promise<StartedStep[]> => {
+    const started: StartedStep[] = []
+    const executor: StepExecutor = {
+      allowUserInteraction: true,
+      allowExecution: true,
+      setInteraction: (): void => {},
+      executeStep: async (
+        _client: SDKClient,
+        step: LiFiStepExtended
+      ): Promise<LiFiStepExtended> => {
+        started.push({
+          id: step.id,
+          fromAmount: step.action.fromAmount,
+          data: step.transactionRequest?.data,
+        })
+        step.transactionRequest ??= { data: '0xfetched' }
+        step.execution = {
+          startedAt: 0,
+          status: 'DONE',
+          actions: [],
+          toAmount: '500',
+        }
+        return step
+      },
+    }
+    const client = {
+      providers: [
+        {
+          isAddress: (): boolean => true,
+          getStepExecutor: async (): Promise<StepExecutor> => executor,
+          tryExecuteBatchedSteps,
+        },
+      ],
+    } as unknown as SDKClient
+    await executeRoute(client, route)
+    return started
+  }
+
+  const stepOf = (
+    id: string,
+    action: object,
+    fromAmount: string,
+    data?: string
+  ): object => ({
+    id,
+    action: { ...action, fromAddress: '0xabc', fromAmount },
+    transactionRequest: data && { data },
+  })
+
+  const routeOf = (
+    steps: object[],
+    extra: Partial<RouteExtended> = {}
+  ): RouteExtended =>
+    ({ id: routeId, steps, ...extra }) as unknown as RouteExtended
+
+  const multiSwap = (): object[] => [
+    stepOf('approve-a', approvalAction, '1000', '0xapproveA'),
+    stepOf('approve-b', approvalAction, '2000', '0xapproveB'),
+    stepOf('swap', swapAction, '1000', '0xswap'),
+  ]
+  const multiSwapAsQuoted: StartedStep[] = [
+    { id: 'approve-a', fromAmount: '1000', data: '0xapproveA' },
+    { id: 'approve-b', fromAmount: '2000', data: '0xapproveB' },
+    { id: 'swap', fromAmount: '1000', data: '0xswap' },
+  ]
+
+  it('runs every step of a multi-swap with two approvals as quoted', async () => {
+    expect(await runRoute(routeOf(multiSwap()))).toEqual(multiSwapAsQuoted)
+  })
+
+  it('runs a multi-swap as quoted when the provider does not batch it', async () => {
+    const tryExecuteBatchedSteps = vi.fn(async () => false)
+
+    expect(
+      await runRoute(routeOf(multiSwap()), tryExecuteBatchedSteps)
+    ).toEqual(multiSwapAsQuoted)
+    expect(tryExecuteBatchedSteps).toHaveBeenCalledOnce()
+  })
+
+  it('runs a multi-swap as quoted after the wallet rejects the 7702 upgrade', async () => {
+    const tryExecuteBatchedSteps = vi.fn(async () => {
+      throw new ExecuteStepRetryError('rejected', { atomicityNotReady: true })
+    })
+
+    expect(
+      await runRoute(routeOf(multiSwap()), tryExecuteBatchedSteps)
+    ).toEqual(multiSwapAsQuoted)
+  })
+
+  // The native token has the same address on every EVM chain.
+  it('does not take a bridge of the same token address for an approval', async () => {
+    const bridge = { ...approvalAction, toChainId: 10 }
+
+    expect(
+      await runRoute(
+        routeOf([
+          stepOf('bridge', bridge, '1000', '0xbridge'),
+          stepOf('swap', swapAction, '1000', '0xswap'),
+        ])
+      )
+    ).toEqual([
+      { id: 'bridge', fromAmount: '1000', data: '0xbridge' },
+      { id: 'swap', fromAmount: '500', data: undefined },
+    ])
+  })
+
+  it('updates the amount after an approval when the route came without a transaction', async () => {
+    expect(
+      await runRoute(
+        routeOf([
+          stepOf('approve', approvalAction, '1000'),
+          stepOf('deposit', swapAction, '1000'),
+        ])
+      )
+    ).toEqual([
+      { id: 'approve', fromAmount: '1000', data: undefined },
+      { id: 'deposit', fromAmount: '500', data: undefined },
+    ])
+  })
+
+  it('saves an empty list when every transaction came with the route', async () => {
+    const route = routeOf(multiSwap())
+    let saved: RouteExtended | undefined
+    await runRoute(route, async () => {
+      saved = structuredClone(executionState.get(routeId)?.route)
+      return false
+    })
+
+    expect(saved?.stepIdsWithFetchedTransaction).toEqual([])
+  })
+
+  it('saves no list for a route that an older SDK version ran', async () => {
+    const failed = { startedAt: 0, status: 'FAILED', actions: [] }
+    const route = routeOf(
+      multiSwap().map((step) => ({ ...step, execution: failed }))
+    )
+    let saved: RouteExtended | undefined
+    const started = await runRoute(route, async () => {
+      saved = structuredClone(executionState.get(routeId)?.route)
+      return false
+    })
+
+    expect(saved).toBeDefined()
+    expect(saved?.stepIdsWithFetchedTransaction).toBeUndefined()
+    expect(started).toEqual(multiSwapAsQuoted)
+  })
+
+  // `resumeRoute` dropped them all, so the SDK fetches every one.
+  it('saves a list for such a route when it has no transactions left', async () => {
+    const execution = { startedAt: 0, status: 'FAILED', actions: [] }
+    const route = routeOf([
+      { ...stepOf('approve', approvalAction, '1000'), execution },
+      { ...stepOf('deposit', swapAction, '1000'), execution },
+    ])
+    let saved: RouteExtended | undefined
+    await runRoute(route, async () => {
+      saved = structuredClone(executionState.get(routeId)?.route)
+      return false
+    })
+
+    expect(saved?.stepIdsWithFetchedTransaction).toEqual(['approve', 'deposit'])
+  })
+
+  it('remembers the fetched transactions of earlier runs', async () => {
+    const route = routeOf(
+      [
+        stepOf('approve', approvalAction, '1000', '0xold'),
+        stepOf('deposit', swapAction, '1000', '0xold'),
+        stepOf('last', swapAction, '1000'),
+      ],
+      { stepIdsWithFetchedTransaction: ['approve', 'deposit'] }
+    )
+
+    const started = await runRoute(route)
+
+    expect(started[1]).toEqual({
+      id: 'deposit',
+      fromAmount: '500',
+      data: undefined,
+    })
+  })
 })
 
 describe('executeRoute route-level batching', () => {
+  const batchAction = {
+    fromAddress: '0xabc',
+    fromChainId: 1,
+    toChainId: 1,
+    fromToken: { address: '0xaaa' },
+    toToken: { address: '0xbbb' },
+  }
+
   afterEach(() => {
     executionState.delete('route-batch-test')
   })
@@ -636,13 +966,13 @@ describe('executeRoute route-level batching', () => {
         {
           id: 'approve',
           tool: 'some-dex',
-          action: { fromAddress: '0xabc', fromChainId: 1, toChainId: 1 },
+          action: batchAction,
           transactionRequest: { data: '0xapprove', to: '0xtoken' },
         },
         {
           id: 'execute',
           tool: 'some-dex',
-          action: { fromAddress: '0xabc', fromChainId: 1, toChainId: 1 },
+          action: batchAction,
           transactionRequest: { data: '0xexecute', to: '0xrouter' },
         },
       ],
@@ -689,13 +1019,13 @@ describe('executeRoute route-level batching', () => {
         {
           id: 'approve',
           tool: 'some-dex',
-          action: { fromAddress: '0xabc', fromChainId: 1, toChainId: 1 },
+          action: batchAction,
           transactionRequest: { data: '0xapprove', to: '0xtoken' },
         },
         {
           id: 'execute',
           tool: 'some-dex',
-          action: { fromAddress: '0xabc', fromChainId: 1, toChainId: 1 },
+          action: batchAction,
           transactionRequest: { data: '0xexecute', to: '0xrouter' },
         },
       ],
@@ -714,7 +1044,7 @@ describe('executeRoute route-level batching', () => {
       steps: steps.map((overrides, index) => ({
         id: index === steps.length - 1 ? 'execute' : `approve-${index}`,
         tool: 'some-dex',
-        action: { fromAddress: '0xabc', fromChainId: 1, toChainId: 1 },
+        action: batchAction,
         transactionRequest: { data: `0x0${index}`, to: '0xrouter' },
         ...overrides,
       })),

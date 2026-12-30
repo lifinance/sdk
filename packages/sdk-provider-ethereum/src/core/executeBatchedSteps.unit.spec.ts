@@ -139,8 +139,8 @@ const withOpenAction = (
 const openBatch = { taskId: BATCH_ID, txType: 'batched', callCount: 2 }
 
 /**
- * The step as `prepareRestart` leaves it after a failed bundle: no
- * `transactionRequest`, and its execution kept with the final action dropped.
+ * The step as `prepareRestart` leaves it after a failed bundle when the SDK
+ * fetched its transaction: no `transactionRequest`, and its execution kept with the final action dropped.
  */
 const restarted = (step: LiFiStepExtended): LiFiStepExtended => {
   step.transactionRequest = undefined
@@ -584,6 +584,28 @@ describe('executeBatchedSteps', () => {
         sendCalls.mock.calls[0]?.[0].calls.map((c: { data: string }) => c.data)
       ).toEqual(['0xaaa9', '0xccc9'])
       expect(steps.every((s) => s.execution?.status === 'DONE')).toBe(true)
+    })
+
+    it('signs the transactions that came with the route again', async () => {
+      const failed = { startedAt: 1, status: 'FAILED', actions: [] }
+      const steps = [
+        dexStep('approve', '0xaaa1'),
+        dexStep('execute', '0xccc3'),
+      ].map((step) => ({ ...step, execution: failed }) as LiFiStepExtended)
+
+      const handled = await executeBatchedSteps({
+        client,
+        steps,
+        stepExecutor,
+        statusManager,
+        walletClient: walletClient as never,
+      })
+
+      expect(handled).toBe(true)
+      expect(getUpdatedStep).not.toHaveBeenCalled()
+      expect(
+        sendCalls.mock.calls[0]?.[0].calls.map((c: { data: string }) => c.data)
+      ).toEqual(['0xaaa1', '0xccc3'])
     })
 
     it('resets the steps and falls back when the fetched steps cannot be batched', async () => {
