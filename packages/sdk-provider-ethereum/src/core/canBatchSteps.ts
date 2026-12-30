@@ -3,6 +3,35 @@ import { decodeFunctionData, type Hex, isAddressEqual } from 'viem'
 import { approveAbi } from '../utils/abi.js'
 import { isZeroAddress } from '../utils/isZeroAddress.js'
 
+type StepApproval = { token: Hex; spender: Hex; amount: bigint }
+
+/**
+ * The approval when the step's own transaction is an ERC-20 `approve`.
+ * Such a step moves no funds.
+ */
+export const getStepApproval = (
+  step: LiFiStepExtended
+): StepApproval | undefined => {
+  const to = step.transactionRequest?.to
+  const data = step.transactionRequest?.data
+  if (!to || !data) {
+    return undefined
+  }
+  try {
+    const { functionName, args } = decodeFunctionData({
+      abi: approveAbi,
+      data: data as Hex,
+    })
+    if (functionName !== 'approve') {
+      return undefined
+    }
+    const [spender, amount] = args as [Hex, bigint]
+    return { token: to as Hex, spender, amount }
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * True when `approval` is an ERC-20 `approve` of at least `step.fromAmount`
  * of the step's source token to its `estimate.approvalAddress`.
@@ -11,23 +40,16 @@ const approvesStep = (
   approval: LiFiStepExtended,
   step: LiFiStepExtended
 ): boolean => {
-  const to = approval.transactionRequest?.to
-  const data = approval.transactionRequest?.data
+  const approved = getStepApproval(approval)
   const spender = step.estimate.approvalAddress
-  if (!to || !data || !spender) {
+  if (!approved || !spender) {
     return false
   }
   try {
-    const { functionName, args } = decodeFunctionData({
-      abi: approveAbi,
-      data: data as Hex,
-    })
-    const [approvedSpender, amount] = args as [Hex, bigint]
     return (
-      functionName === 'approve' &&
-      isAddressEqual(to as Hex, step.action.fromToken.address as Hex) &&
-      isAddressEqual(approvedSpender, spender as Hex) &&
-      amount >= BigInt(step.action.fromAmount)
+      isAddressEqual(approved.token, step.action.fromToken.address as Hex) &&
+      isAddressEqual(approved.spender, spender as Hex) &&
+      approved.amount >= BigInt(step.action.fromAmount)
     )
   } catch {
     return false
@@ -49,9 +71,10 @@ const hasAllowance = (
   earlierSteps.some((earlier) => approvesStep(earlier, step))
 
 /**
- * True when the per-step pipeline would add nothing to the step before it
- * sends `transactionRequest`: no allowance for the SDK to set and no
- * relayed lane.
+ * True when the step can be sent as its `transactionRequest` alone: no
+ * allowance for the SDK to set and no relayed lane. The per-step pipeline
+ * also checks the balance; `executeBatchedSteps` does that for the whole
+ * bundle.
  *
  * A step whose allowance the SDK would set, and that no earlier `approve`
  * in the batch covers, is excluded: the batch would revert without it.
