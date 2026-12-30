@@ -3,6 +3,7 @@ import type { Address } from 'viem'
 import { getAccountCode } from '../actions/getAccountCode.js'
 import { acceptsRawEcdsaSignature } from './acceptsRawEcdsaSignature.js'
 import { isDelegationDesignatorCode } from './isDelegationDesignatorCode.js'
+import { hasRejectedOwnerSignature } from './verifyOwnerSignature.js'
 
 /**
  * Whether the account can produce a signature an EIP-2612 `permit` will accept.
@@ -44,7 +45,10 @@ export const canAccountUseNativePermits = async (
   }
   // Shape first: only 7702 delegates reach the probe. See the note above on
   // `parseSignature` — deliberately narrower than the Permit2 gate.
-  if (!isDelegationDesignatorCode(code)) {
+  if (
+    !isDelegationDesignatorCode(code) ||
+    hasRejectedOwnerSignature(chainId, address, code)
+  ) {
     return false
   }
   return acceptsRawEcdsaSignature(client, chainId, address)

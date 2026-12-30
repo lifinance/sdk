@@ -3,6 +3,7 @@ import {
   BaseStepExecutionTask,
   CLEARED_TRANSACTION_FIELDS,
   LiFiErrorCode,
+  TaskPipeline,
   type TaskResult,
   TransactionError,
 } from '@lifi/sdk'
@@ -13,15 +14,25 @@ import { resolveTransactionHash } from '../../actions/resolveTransactionHash.js'
 import { encodeNativePermitData } from '../../permits/encodeNativePermitData.js'
 import { encodePermit2Data } from '../../permits/encodePermit2Data.js'
 import { signPermit2Message } from '../../permits/signPermit2Message.js'
+import { verifyOwnerSignature } from '../../permits/verifyOwnerSignature.js'
 import type { EthereumStepExecutorContext } from '../../types.js'
 import { convertExtendedChain } from '../../utils/convertExtendedChain.js'
 import { getSendChain } from '../../utils/getSendChain.js'
+import { EthereumCheckAllowanceTask } from './EthereumCheckAllowanceTask.js'
+import { EthereumResetAllowanceTask } from './EthereumResetAllowanceTask.js'
+import { EthereumSetAllowanceTask } from './EthereumSetAllowanceTask.js'
 import { estimateTransactionRequest } from './helpers/estimateTransactionRequest.js'
 import { findSignedNativePermit } from './helpers/findSignedNativePermit.js'
 import { getTxLink } from './helpers/getTxLink.js'
 import { resolvePermit2Support } from './helpers/resolvePermit2Support.js'
 
 export class EthereumStandardSignAndExecuteTask extends BaseStepExecutionTask {
+  private readonly allowancePipeline = new TaskPipeline([
+    new EthereumCheckAllowanceTask(),
+    new EthereumResetAllowanceTask(),
+    new EthereumSetAllowanceTask(),
+  ])
+
   async run(context: EthereumStepExecutorContext): Promise<TaskResult> {
     const {
       step,
@@ -63,7 +74,7 @@ export class EthereumStandardSignAndExecuteTask extends BaseStepExecutionTask {
     // is found: a matching permit always wins, so resolving the gate first
     // would spend an `eth_getCode` on a verdict this task never reads. The
     // ternary also makes the two routes explicitly exclusive.
-    const permit2Supported = signedNativePermitTypedData
+    let permit2Supported = signedNativePermitTypedData
       ? false
       : await resolvePermit2Support(context, 'standard')
     if (signedNativePermitTypedData) {
@@ -86,14 +97,29 @@ export class EthereumStandardSignAndExecuteTask extends BaseStepExecutionTask {
         amount: BigInt(step.action.fromAmount),
         data: transactionRequest.data as Hex,
       })
-      transactionRequest.data = encodePermit2Data(
-        step.action.fromToken.address as Address,
-        BigInt(step.action.fromAmount),
-        permit2Signature.message.nonce,
-        permit2Signature.message.deadline,
-        transactionRequest.data as Hex,
-        permit2Signature.signature
-      )
+      const isSignatureAccepted = await verifyOwnerSignature(client, {
+        chainId: fromChain.id,
+        address: updatedClient.account!.address,
+        typedData: permit2Signature,
+      })
+      if (isSignatureAccepted) {
+        transactionRequest.data = encodePermit2Data(
+          step.action.fromToken.address as Address,
+          BigInt(step.action.fromAmount),
+          permit2Signature.message.nonce,
+          permit2Signature.message.deadline,
+          transactionRequest.data as Hex,
+          permit2Signature.signature
+        )
+      } else {
+        // Permit2 would revert: approve the regular spender and send the call directly.
+        permit2Supported = false
+        context.permit2SignerSupported = Promise.resolve(false)
+        const allowanceResult = await this.allowancePipeline.run(context)
+        if (allowanceResult.status === 'PAUSED') {
+          return { status: 'PAUSED' }
+        }
+      }
       statusManager.updateAction(step, action.type, 'ACTION_REQUIRED')
       if (!allowUserInteraction) {
         return { status: 'PAUSED' }

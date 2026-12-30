@@ -10,6 +10,10 @@ vi.mock('../../actions/isBatchingSupported.js', () => ({
   isBatchingSupported: vi.fn(),
 }))
 
+vi.mock('../../permits/verifyOwnerSignature.js', () => ({
+  verifyOwnerSignature: vi.fn(),
+}))
+
 vi.mock('viem/actions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('viem/actions')>()
   return {
@@ -20,8 +24,10 @@ vi.mock('viem/actions', async (importOriginal) => {
 
 import { signTypedData } from 'viem/actions'
 import { isBatchingSupported } from '../../actions/isBatchingSupported.js'
+import { verifyOwnerSignature } from '../../permits/verifyOwnerSignature.js'
 import type { EthereumStepExecutorContext } from '../../types.js'
 import { getActionWithFallback } from '../../utils/getActionWithFallback.js'
+import { EthereumCheckAllowanceTask } from './EthereumCheckAllowanceTask.js'
 import { EthereumNativePermitTask } from './EthereumNativePermitTask.js'
 
 const SOURCE_CHAIN = 1
@@ -126,6 +132,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(isBatchingSupported).mockResolvedValue(false)
   vi.mocked(getActionWithFallback).mockResolvedValue(buildNativePermitData())
+  vi.mocked(verifyOwnerSignature).mockResolvedValue(true)
 })
 
 describe('EthereumNativePermitTask.run', () => {
@@ -157,6 +164,29 @@ describe('EthereumNativePermitTask.run', () => {
     expect(resultContext?.hasMatchingPermit).toBe(true)
     expect(resultContext?.signedTypedData).toHaveLength(1)
     expect(resultContext?.signedTypedData?.[0].signature).toBe(SIGNATURE)
+  })
+
+  it('drops the permit and re-checks the allowance for the regular spender when the owner rejects its signature (JUMEMB-250)', async () => {
+    vi.mocked(signTypedData).mockResolvedValue(SIGNATURE)
+    vi.mocked(verifyOwnerSignature).mockResolvedValue(false)
+    const allowanceContext = { hasSufficientAllowance: false }
+    const checkAllowance = vi
+      .spyOn(EthereumCheckAllowanceTask.prototype, 'run')
+      .mockResolvedValue({ status: 'COMPLETED', context: allowanceContext })
+    const { context } = buildContext()
+
+    const result = await task.run(context)
+
+    expect(verifyOwnerSignature).toHaveBeenCalledWith(context.client, {
+      chainId: SOURCE_CHAIN,
+      address: FROM_ADDRESS,
+      typedData: expect.objectContaining({ signature: SIGNATURE }),
+    })
+    expect(await context.permit2SignerSupported).toBe(false)
+    expect(checkAllowance).toHaveBeenCalledWith(context)
+    expect(result).toEqual({ status: 'COMPLETED', context: allowanceContext })
+    expect(context.signedTypedData).toHaveLength(0)
+    checkAllowance.mockRestore()
   })
 
   it('skips signing when a valid matching permit already exists', async () => {

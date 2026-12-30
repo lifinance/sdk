@@ -26,7 +26,9 @@ import {
   APPROVAL_ADDRESS,
   buildStep,
   buildTransactionRequest,
+  CANONICAL_PERMIT2,
   createScenario,
+  decodeApproval,
   decodePermit2ProxyCall,
   FROM_AMOUNT,
   FROM_TOKEN_ADDRESS,
@@ -140,5 +142,38 @@ describe('C6 — a native permit replaces the approval', () => {
     // the harness signature, and r is its first 32 bytes.
     expect(call.args[3]).toBe(27)
     expect(call.args[4]).toBe(WALLET_SIGNATURE.slice(0, 66))
+  })
+})
+
+describe('JUMEMB-250 — an EIP-7702 owner whose delegate rejects its own permit', () => {
+  // The delegate answers every signature with a non-magic word, so the
+  // ERC-1271 probe lets it through and only the real signature tells.
+  const buildRejectingDelegateScenario = (): Scenario =>
+    createScenario({
+      step: buildStep({ transactionRequest: buildTransactionRequest() }),
+      allowance: 0n,
+      nativePermitSupported: true,
+      accountCode: '0xef010036d3cbd800000000000000000000000000000001',
+      erc1271Response: `0xffffffff${'00'.repeat(28)}`,
+    })
+
+  it('approves the quote spender and sends the swap without any permit', async () => {
+    const scenario = buildRejectingDelegateScenario()
+
+    await scenario.run()
+
+    expect(
+      scenario.events('signTypedData').map((event) => event.primaryType)
+    ).toEqual(['Permit'])
+
+    const sent = scenario.events('sendTransaction')
+    expect(sent).toHaveLength(2)
+    expect(sent[0].to).toBe(FROM_TOKEN_ADDRESS)
+    const { spender } = decodeApproval(sent[0].data as Hex)
+    expect(spender).toBe(APPROVAL_ADDRESS)
+    expect(spender).not.toBe(CANONICAL_PERMIT2)
+
+    expect(sent[1].to).toBe(APPROVAL_ADDRESS)
+    expect(sent[1].data).toBe(buildTransactionRequest().data)
   })
 })

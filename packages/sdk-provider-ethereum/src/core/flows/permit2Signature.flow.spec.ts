@@ -200,3 +200,32 @@ describe('C7 — the SDK produces the Permit2 signature itself', () => {
     ).toHaveLength(18)
   })
 })
+
+describe('JUMEMB-250 — an EIP-7702 owner whose delegate rejects its own Permit2 signature', () => {
+  it('approves the quote spender too and sends the swap directly', async () => {
+    const scenario = createScenario({
+      step: buildStep({ transactionRequest: buildTransactionRequest() }),
+      allowance: 0n,
+      nativePermitSupported: false,
+      accountCode: '0xef010036d3cbd800000000000000000000000000000002',
+      erc1271Response: `0xffffffff${'00'.repeat(28)}`,
+    })
+
+    await scenario.run()
+
+    expect(
+      scenario.events('signTypedData').map((event) => event.primaryType)
+    ).toEqual(['PermitTransferFrom'])
+
+    const sent = scenario.events('sendTransaction')
+    expect(
+      sent
+        .filter((event) => event.to === FROM_TOKEN_ADDRESS)
+        .map((event) => decodeApproval(event.data as Hex).spender)
+    ).toEqual([CANONICAL_PERMIT2, APPROVAL_ADDRESS])
+
+    const swap = sent.at(-1)!
+    expect(swap.to).toBe(APPROVAL_ADDRESS)
+    expect(swap.data).toBe(buildTransactionRequest().data)
+  })
+})

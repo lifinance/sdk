@@ -8,10 +8,12 @@ import { signTypedData } from 'viem/actions'
 import { getAction } from 'viem/utils'
 import { getNativePermit } from '../../permits/getNativePermit.js'
 import { isNativePermitValid } from '../../permits/isNativePermitValid.js'
+import { verifyOwnerSignature } from '../../permits/verifyOwnerSignature.js'
 import type { EthereumStepExecutorContext } from '../../types.js'
 import { getActionWithFallback } from '../../utils/getActionWithFallback.js'
 import { isPermit2AllowanceLane } from '../../utils/getTypedDataLane.js'
 import { isValidSignature } from '../../utils/isValidSignature.js'
+import { EthereumCheckAllowanceTask } from './EthereumCheckAllowanceTask.js'
 import { getEthereumExecutionStrategy } from './helpers/getEthereumExecutionStrategy.js'
 
 export class EthereumNativePermitTask extends BaseStepExecutionTask {
@@ -132,6 +134,19 @@ export class EthereumNativePermitTask extends BaseStepExecutionTask {
         ...nativePermitData,
         signature,
       }
+
+      const isSignatureAccepted = await verifyOwnerSignature(client, {
+        chainId: fromChain.id,
+        address: updatedClient.account!.address,
+        typedData: signedPermit,
+      })
+      if (!isSignatureAccepted) {
+        // Permit2 checks the same ERC-1271 call, so approve the regular spender.
+        context.permit2SignerSupported = Promise.resolve(false)
+        statusManager.updateAction(step, action.type, 'DONE')
+        return new EthereumCheckAllowanceTask().run(context)
+      }
+
       signedTypedData.push(signedPermit)
     }
 
