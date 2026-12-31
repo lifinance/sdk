@@ -14,14 +14,18 @@ const OVERALL_TIMEOUT_MS = 15_000
 
 type Bucket = 'source' | 'gas' | 'fee'
 
-type Requirement = {
+/** What the wallet must hold of one token on the source chain. */
+export type TokenRequirement = {
   token: Token
-  sourcePart: bigint // step.action.fromAmount
-  gasPart: bigint // step.estimate.gasCosts in this token
-  feePart: bigint // non-included step.estimate.feeCosts in this token
+  /** The amount to transfer. */
+  sourcePart: bigint
+  /** Gas the wallet pays in this token. */
+  gasPart: bigint
+  /** Non-included fees in this token. */
+  feePart: bigint
 }
 
-type Shortfall = { req: Requirement; have: bigint }[]
+type Shortfall = { req: TokenRequirement; have: bigint }[]
 
 export type CheckBalanceOptions = {
   /**
@@ -45,25 +49,14 @@ export type CheckBalanceOptions = {
 /**
  * Verifies that the wallet holds enough of every token required to execute
  * the step on its source chain — the source-token amount, any gas costs, and
- * any non-included fee costs. Reads all balances in one batched provider
- * call, and retries within a bounded budget to absorb transient RPC failures
- * and post-confirmation propagation lag.
+ * any non-included fee costs. See `checkTokenRequirements` for the balance
+ * read, its retries and its errors.
  *
  * The check never changes the step. The slippage is the on-chain tolerance
  * of the swap; spending it here on a balance gap as well would let the user
  * receive up to twice the slippage less than quoted. A later step gets the
  * amount that really arrived from the previous step's status, and the
  * prepare task quotes it again.
- *
- * Reads retry with backoff for up to `OVERALL_TIMEOUT_MS` (15 s), and each
- * read races the time that is left. When the attempts or the time run out,
- * the check decides from the latest read in which every balance was known,
- * and throws BalanceError("The balance is too low.") with the real numbers.
- * It throws BalanceError("Could not read wallet balance.") only when no such
- * read succeeded, with the last read error as the cause. A timeout is the
- * cause only when no read failed for another reason. Without a good read
- * the step does not go on: a transaction for funds the wallet does not hold
- * can still be sent and fail on chain, which costs gas.
  */
 export const checkBalance = async (
   client: SDKClient,
@@ -79,7 +72,7 @@ export const checkBalance = async (
   const walletPaysGas =
     (options.walletPaysGas ?? true) && !fromChain.nonStandardNativeDecimals
   const walletPaysNativeFees = options.walletPaysNativeFees ?? true
-  const requirements = new Map<string, Requirement>()
+  const requirements = new Map<string, TokenRequirement>()
   const add = (token: Token, amount: bigint, bucket: Bucket): void => {
     if (token.chainId !== fromChainId || amount === 0n) {
       return
@@ -101,8 +94,10 @@ export const checkBalance = async (
     requirements.set(key, req)
   }
   add(step.action.fromToken, BigInt(step.action.fromAmount), 'source')
-  for (const gas of step.estimate?.gasCosts ?? []) {
-    add(gas.token, BigInt(gas.amount), 'gas')
+  if (walletPaysGas) {
+    for (const gas of step.estimate?.gasCosts ?? []) {
+      add(gas.token, BigInt(gas.amount), 'gas')
+    }
   }
   for (const fee of step.estimate?.feeCosts ?? []) {
     // Included fees are already part of fromAmount — don't count twice.
@@ -120,30 +115,51 @@ export const checkBalance = async (
     add(fee.token, BigInt(fee.amount), 'fee')
   }
 
-  const reservedOverhead = (r: Requirement): bigint =>
-    r.feePart + (walletPaysGas ? r.gasPart : 0n)
-  const need = (r: Requirement): bigint => r.sourcePart + reservedOverhead(r)
+  await checkTokenRequirements(
+    client,
+    walletAddress,
+    fromChainId,
+    Array.from(requirements.values())
+  )
+}
 
-  // Drop pure-gas entries when `walletPaysGas` is false (e.g. native ETH
-  // on Safe Apps with only `gasPart`) — saves one balance read each.
-  for (const [key, req] of requirements) {
-    if (need(req) === 0n) {
-      requirements.delete(key)
-    }
-  }
+/**
+ * Verifies that the wallet holds every required token amount on one chain.
+ * Reads all balances in one batched provider call, and retries within a
+ * bounded budget to absorb transient RPC failures and post-confirmation
+ * propagation lag.
+ *
+ * Reads retry with backoff for up to `OVERALL_TIMEOUT_MS` (15 s), and each
+ * read races the time that is left. When the attempts or the time run out,
+ * the check decides from the latest read in which every balance was known,
+ * and throws BalanceError("The balance is too low.") with the real numbers.
+ * It throws BalanceError("Could not read wallet balance.") only when no such
+ * read succeeded, with the last read error as the cause. A timeout is the
+ * cause only when no read failed for another reason. Without a good read
+ * the step does not go on: a transaction for funds the wallet does not hold
+ * can still be sent and fail on chain, which costs gas.
+ */
+export const checkTokenRequirements = async (
+  client: SDKClient,
+  walletAddress: string,
+  chainId: number,
+  requirements: TokenRequirement[]
+): Promise<void> => {
+  const need = (r: TokenRequirement): bigint =>
+    r.sourcePart + r.feePart + r.gasPart
 
-  if (requirements.size === 0) {
+  const reqs = requirements.filter((req) => need(req) > 0n)
+  if (reqs.length === 0) {
     return
   }
 
-  // Provider is dispatched by wallet address; all requirements share the
-  // source chain, which matches this provider by virtue of the address.
+  // Provider is dispatched by wallet address; all requirements share one
+  // chain, which matches this provider by virtue of the address.
   const provider = client.providers.find((p) => p.isAddress(walletAddress))
   if (!provider) {
     throw new Error(`SDK Token Provider for ${walletAddress} is not found.`)
   }
 
-  const reqs = Array.from(requirements.values())
   const tokens = reqs.map((r) => r.token)
   const symbols = (list: Token[]): string =>
     list.map((t) => t.symbol || t.address).join(', ')
@@ -166,7 +182,7 @@ export const checkBalance = async (
 
     let balances: TokenAmount[] | undefined
     const timeoutError = new Error(
-      `Balance read for ${symbols(tokens)} on chain ${fromChainId} timed out.`
+      `Balance read for ${symbols(tokens)} on chain ${chainId} timed out.`
     )
     try {
       balances = await withTimeout(
@@ -203,7 +219,7 @@ export const checkBalance = async (
       if (unknown.length > 0) {
         hasReadError = true
         lastFailure = new Error(
-          `Could not read balance for: ${symbols(unknown)} on chain ${fromChainId}.`
+          `Could not read balance for: ${symbols(unknown)} on chain ${chainId}.`
         )
         // This read cannot see every balance, but it can show that an
         // older shortfall is gone. Then do not report that shortfall.
@@ -235,9 +251,9 @@ export const checkBalance = async (
     const needed = formatUnits(need(req), req.token.decimals)
     const current = formatUnits(have, req.token.decimals)
     const symbol = req.token.symbol
-    // The "fees" branch covers pure-overhead tokens; with
-    // walletPaysGas=false, gas is excluded from `need(req)` so it
-    // only fires for genuine fee shortfalls.
+    // The "fees" branch covers pure-overhead tokens; gas the
+    // wallet does not pay is not in `gasPart`, so it only fires for costs
+    // the wallet really pays.
     return req.sourcePart > 0n
       ? `Your ${symbol} balance is too low, you try to transfer ${needed} ${symbol}, but your wallet only holds ${current} ${symbol}.`
       : `Insufficient ${symbol} for fees: need ${needed} ${symbol}, have ${current} ${symbol}.`

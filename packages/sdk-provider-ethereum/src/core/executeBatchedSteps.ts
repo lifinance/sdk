@@ -1,5 +1,6 @@
 import {
   assertNoOpenTransaction,
+  checkTokenRequirements,
   CLEARED_TRANSACTION_FIELDS,
   ExecuteStepRetryError,
   type ExecutionAction,
@@ -23,10 +24,11 @@ import { getAction } from 'viem/utils'
 import { isBatchingSupported } from '../actions/isBatchingSupported.js'
 import { waitForBatchTransactionReceipt } from '../actions/waitForBatchTransactionReceipt.js'
 import { parseEthereumErrors } from '../errors/parseEthereumErrors.js'
-import type { Call, WalletCallReceipt } from '../types.js'
+import type { Call, WalletCallReceipt, WalletPaysGas } from '../types.js'
 import { convertExtendedChain } from '../utils/convertExtendedChain.js'
 import { getSendChain } from '../utils/getSendChain.js'
 import { canBatchSteps, mayBatchSteps } from './canBatchSteps.js'
+import { getBatchRequirements } from './getBatchRequirements.js'
 import { getUpdatedStep } from './tasks/helpers/getUpdatedStep.js'
 import { switchChain } from './tasks/helpers/switchChain.js'
 import { updateActionWithReceipt } from './tasks/helpers/updateActionWithReceipt.js'
@@ -38,6 +40,7 @@ export type ExecuteBatchedStepsOptions = {
   statusManager: StatusManager
   walletClient: Client
   switchChain?: (chainId: number) => Promise<Client | undefined>
+  walletPaysGas?: WalletPaysGas
   executionOptions?: ExecutionOptions
   signal?: AbortSignal
 }
@@ -74,6 +77,10 @@ const getSharedOpenBatch = (steps: LiFiStepExtended[]): Hash | undefined => {
  * before the last are then DONE; the last step waits for `/status` like any
  * same-chain step.
  *
+ * Before it asks the wallet for anything, it checks that the wallet holds
+ * what the whole bundle needs (`getBatchRequirements`). A shortfall fails
+ * every step with `BalanceError`.
+ *
  * Resume follows the rules in `@lifi/sdk` `transactionState.ts`. If every
  * step follows one open batch, the batch is only waited for and never signed
  * again. Any other open transaction falls back to per-step execution, whose
@@ -100,6 +107,7 @@ export async function executeBatchedSteps(
     stepExecutor,
     statusManager,
     switchChain: switchChainCallback,
+    walletPaysGas,
     executionOptions,
     signal,
   } = options
@@ -200,6 +208,34 @@ export async function executeBatchedSteps(
           statusManager.updateStepInRoute(step)
         }
         return false
+      }
+    }
+
+    // The bundle of a resume was checked before it was sent.
+    if (!openBatchId) {
+      try {
+        await checkTokenRequirements(
+          client,
+          fromAddress,
+          chainId,
+          await getBatchRequirements({
+            client,
+            steps,
+            fromChain,
+            walletPaysGas,
+          })
+        )
+      } catch (error) {
+        // Stopped during the check: this run must not write to the route.
+        if (!stepExecutor.allowExecution) {
+          return true
+        }
+        throw error
+      }
+      // The check can take seconds. A route stopped or moved to the
+      // background in the meantime must not open the wallet.
+      if (!stepExecutor.allowExecution || !stepExecutor.allowUserInteraction) {
+        return true
       }
     }
 

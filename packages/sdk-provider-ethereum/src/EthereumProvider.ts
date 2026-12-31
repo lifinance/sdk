@@ -80,6 +80,7 @@ export function EthereumProvider(
         statusManager,
         walletClient,
         switchChain: _options.switchChain,
+        walletPaysGas: _options.walletPaysGas,
         executionOptions: options.executionOptions,
         signal: options.signal,
       })

@@ -46,6 +46,8 @@ export { CheckBalanceTask } from './core/tasks/CheckBalanceTask.js'
 export {
   type CheckBalanceOptions,
   checkBalance,
+  checkTokenRequirements,
+  type TokenRequirement,
 } from './core/tasks/helpers/checkBalance.js'
 export { getTransactionRequestData } from './core/tasks/helpers/getTransactionRequestData.js'
 export { isKnownToStatusApi } from './core/tasks/helpers/isKnownToStatusApi.js'

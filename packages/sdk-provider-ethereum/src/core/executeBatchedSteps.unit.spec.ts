@@ -6,6 +6,7 @@ import {
   type SDKClient,
   StatusManager,
   type StepExecutor,
+  type Token,
   TransactionError,
   WaitForTransactionStatusTask,
 } from '@lifi/sdk'
@@ -13,6 +14,7 @@ import type { Address, Hex } from 'viem'
 import { AtomicReadyWalletRejectedUpgradeError, numberToHex } from 'viem'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { executeBatchedSteps } from './executeBatchedSteps.js'
+import { switchChain } from './tasks/helpers/switchChain.js'
 
 const SOURCE_CHAIN = 1
 const FROM_ADDRESS = '0xaaaa000000000000000000000000000000000001' as Address
@@ -41,6 +43,10 @@ vi.mock('../actions/waitForBatchTransactionReceipt.js', () => ({
 
 vi.mock('./tasks/helpers/switchChain.js', () => ({
   switchChain: vi.fn(async (client: unknown) => client),
+}))
+
+vi.mock('../actions/getAccountCode.js', () => ({
+  getAccountCode: vi.fn(async () => '0x'),
 }))
 
 const buildFromChain = (id: number): ExtendedChain =>
@@ -153,11 +159,18 @@ const refetchedAs = (data: string) => (_client: unknown, s: LiFiStepExtended) =>
     transactionRequest: { chainId: SOURCE_CHAIN, to: ROUTER, data, value: 0n },
   })
 
+/** A balance read that answers `amount` for every token. */
+const walletHolds =
+  (amount: bigint) =>
+  async (_client: unknown, _wallet: string, tokens: Token[]) =>
+    tokens.map((token) => ({ ...token, amount }))
+
 describe('executeBatchedSteps', () => {
   let sendCalls: ReturnType<typeof vi.fn>
   let statusManager: StatusManager
   let stepExecutor: StepExecutor
   let client: SDKClient
+  let getBalance: ReturnType<typeof vi.fn>
   let walletClient: {
     account: { address: Address }
     sendCalls: ReturnType<typeof vi.fn>
@@ -191,8 +204,10 @@ describe('executeBatchedSteps', () => {
       executeStep: vi.fn(),
     }
 
+    getBalance = vi.fn(walletHolds(10n ** 24n))
     client = {
       getChainById: vi.fn().mockResolvedValue(buildFromChain(SOURCE_CHAIN)),
+      providers: [{ isAddress: () => true, getBalance }],
     } as unknown as SDKClient
 
     vi.spyOn(WaitForTransactionStatusTask.prototype, 'run').mockImplementation(
@@ -413,6 +428,135 @@ describe('executeBatchedSteps', () => {
     expect(isBatchingSupported).not.toHaveBeenCalled()
     expect(sendCalls).not.toHaveBeenCalled()
     expect(steps.every((s) => s.execution === undefined)).toBe(true)
+  })
+
+  describe('balance check', () => {
+    const run = (
+      steps: LiFiStepExtended[],
+      walletPaysGas?: boolean
+    ): Promise<boolean> =>
+      executeBatchedSteps({
+        client,
+        steps,
+        stepExecutor,
+        statusManager,
+        walletClient: walletClient as never,
+        walletPaysGas,
+      })
+
+    const twoSteps = (): LiFiStepExtended[] => [
+      dexStep('a', '0xaaa1'),
+      dexStep('b', '0xbbb2'),
+    ]
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.mocked(switchChain).mockClear()
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('fails every step with BalanceError before any wallet request', async () => {
+      // Enough for each step alone, not for both.
+      getBalance.mockImplementation(walletHolds(1_999_999n))
+      const steps = twoSteps()
+
+      const result = expect(run(steps)).rejects.toMatchObject({
+        code: LiFiErrorCode.BalanceError,
+      })
+      await vi.runAllTimersAsync()
+      await result
+
+      expect(switchChain).not.toHaveBeenCalled()
+      expect(sendCalls).not.toHaveBeenCalled()
+      for (const step of steps) {
+        expect(step.execution?.status).toBe('FAILED')
+        expect(step.execution?.error?.code).toBe(LiFiErrorCode.BalanceError)
+      }
+    })
+
+    it('sends the bundle when the wallet holds exactly what it needs', async () => {
+      getBalance.mockImplementation(walletHolds(2_000_000n))
+
+      await expect(run(twoSteps())).resolves.toBe(true)
+
+      expect(getBalance).toHaveBeenCalledTimes(1)
+      expect(sendCalls).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves gas out when the integrator says the wallet does not pay it', async () => {
+      const steps = twoSteps()
+      steps[0]!.estimate.gasCosts = [
+        {
+          type: 'SEND',
+          amount: '5',
+          token: buildFromChain(SOURCE_CHAIN).nativeToken,
+        },
+      ] as never
+
+      await run(steps, false)
+
+      const tokens = getBalance.mock.calls[0]?.[2] as Token[]
+      expect(tokens.map((token) => token.symbol)).toEqual(['USDC'])
+    })
+
+    it('checks the balance again on a restart', async () => {
+      getUpdatedStep
+        .mockImplementationOnce(refetchedAs('0xaaa9'))
+        .mockImplementationOnce(refetchedAs('0xccc9'))
+      getBalance.mockImplementation(walletHolds(0n))
+
+      const result = expect(
+        run(twoSteps().map((step) => restarted(step)))
+      ).rejects.toMatchObject({ code: LiFiErrorCode.BalanceError })
+      await vi.runAllTimersAsync()
+      await result
+
+      expect(sendCalls).not.toHaveBeenCalled()
+    })
+
+    it('does not check the balance of a bundle that was already sent', async () => {
+      getBalance.mockImplementation(walletHolds(0n))
+
+      await expect(
+        run(twoSteps().map((step) => withOpenAction(step, openBatch)))
+      ).resolves.toBe(true)
+
+      expect(getBalance).not.toHaveBeenCalled()
+    })
+
+    it.each(['allowExecution', 'allowUserInteraction'] as const)(
+      'does not open the wallet when %s is turned off during the check',
+      async (flag) => {
+        getBalance.mockImplementation(async (...args) => {
+          stepExecutor[flag] = false
+          return walletHolds(10n ** 24n)(
+            ...(args as [unknown, string, Token[]])
+          )
+        })
+
+        await expect(run(twoSteps())).resolves.toBe(true)
+
+        expect(switchChain).not.toHaveBeenCalled()
+        expect(sendCalls).not.toHaveBeenCalled()
+      }
+    )
+
+    it('writes no failure when the route is stopped during a failing check', async () => {
+      getBalance.mockImplementation(async (...args) => {
+        stepExecutor.allowExecution = false
+        return walletHolds(0n)(...(args as [unknown, string, Token[]]))
+      })
+      const steps = twoSteps()
+
+      const result = run(steps)
+      await vi.runAllTimersAsync()
+
+      await expect(result).resolves.toBe(true)
+      expect(steps.some((s) => s.execution?.status === 'FAILED')).toBe(false)
+    })
   })
 
   describe('restart', () => {
