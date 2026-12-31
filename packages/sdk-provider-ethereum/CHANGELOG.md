@@ -1,5 +1,17 @@
 # @lifi/sdk-provider-ethereum
 
+## 4.6.2
+
+### Patch Changes
+
+- [#601](https://github.com/lifinance/sdk/pull/601) [`d4f8e76`](https://github.com/lifinance/sdk/commit/d4f8e76cb32202a630f9bbc37fce256d80a7aad3) Thanks [@mmioana](https://github.com/mmioana)! - A route sent as one `wallet_sendCalls` now checks the balance for the whole bundle first, and stops with "The balance is too low." before any wallet request. `@lifi/sdk` exports `checkTokenRequirements` for this check.
+
+- [#599](https://github.com/lifinance/sdk/pull/599) [`dfe78d9`](https://github.com/lifinance/sdk/commit/dfe78d9ec875825b60b1ba6877dba18e01f5254b) Thanks [@Kayanski](https://github.com/Kayanski)! - When a transaction reverts on chain because the price moved beyond the slippage tolerance (for example `Too little received`, `MinimalOutputBalanceViolation`, `V3TooLittleReceived`) or because the quote or signature expired (for example `SignatureExpired`, `ERC20Permit: expired deadline`, `TransactionDeadlinePassed`), the step now fails with `SlippageError` or `TransactionExpired` and a clear message, not the generic "Transaction was reverted.". The reason is read from the Tenderly details the SDK already fetches for a reverted transaction, including reasons nested in the route; other reverts are unchanged.
+
+- [#595](https://github.com/lifinance/sdk/pull/595) [`56daafb`](https://github.com/lifinance/sdk/commit/56daafb9d97d559aa4f79d9edb3cc368a850ad62) Thanks [@oktapodia](https://github.com/oktapodia)! - Read `permitNonces(owner)` for native permits when the token exposes it, so a second permit still signs the nonce the token checks.
+- Updated dependencies [[`d4f8e76`](https://github.com/lifinance/sdk/commit/d4f8e76cb32202a630f9bbc37fce256d80a7aad3), [`6c7e372`](https://github.com/lifinance/sdk/commit/6c7e372abb091992cc2dae5b0e84ff8c689312fc), [`6c7e372`](https://github.com/lifinance/sdk/commit/6c7e372abb091992cc2dae5b0e84ff8c689312fc), [`e8964f3`](https://github.com/lifinance/sdk/commit/e8964f3db2b38da914912829e0fac0afc14938b2), [`5535e95`](https://github.com/lifinance/sdk/commit/5535e9576da3a1ae2748a3b3ee83b73a459df3b6)]:
+  - @lifi/sdk@4.18.0
+
 ## 4.6.1
 
 ### Patch Changes
