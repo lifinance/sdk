@@ -2,10 +2,11 @@ import {
   LiFiErrorCode,
   type LiFiStep,
   type SignedTypedData,
+  TaskPipeline,
   type TypedData,
 } from '@lifi/sdk'
 import type { Address, Hex } from 'viem'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('viem/actions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('viem/actions')>()
@@ -27,6 +28,10 @@ vi.mock('../../permits/signPermit2Message.js', () => ({
   signPermit2Message: vi.fn(),
 }))
 
+vi.mock('../../permits/verifyOwnerSignature.js', () => ({
+  verifyOwnerSignature: vi.fn(),
+}))
+
 vi.mock('../../permits/encodePermit2Data.js', () => ({
   encodePermit2Data: vi.fn(),
 }))
@@ -45,6 +50,7 @@ import { canAccountUsePermit2 } from '../../permits/canAccountUsePermit2.js'
 import { encodeNativePermitData } from '../../permits/encodeNativePermitData.js'
 import { encodePermit2Data } from '../../permits/encodePermit2Data.js'
 import { signPermit2Message } from '../../permits/signPermit2Message.js'
+import { verifyOwnerSignature } from '../../permits/verifyOwnerSignature.js'
 import type { EthereumStepExecutorContext } from '../../types.js'
 import { EthereumStandardSignAndExecuteTask } from './EthereumStandardSignAndExecuteTask.js'
 import { estimateTransactionRequest } from './helpers/estimateTransactionRequest.js'
@@ -154,6 +160,7 @@ beforeEach(() => {
     message: { nonce: 1n, deadline: 2n },
     signature: SIGNATURE,
   } as never)
+  vi.mocked(verifyOwnerSignature).mockResolvedValue('accepted')
   vi.mocked(encodePermit2Data).mockReturnValue(WRAPPED_CALLDATA)
   vi.mocked(encodeNativePermitData).mockReturnValue(WRAPPED_CALLDATA)
   vi.mocked(estimateTransactionRequest).mockImplementation(
@@ -332,5 +339,46 @@ describe('EthereumStandardSignAndExecuteTask.run second pre-sign guard', () => {
     expect(estimateTransactionRequest).toHaveBeenCalledTimes(1)
     expect(sendTransaction).not.toHaveBeenCalled()
     expect(context.statusManager.updateAction).not.toHaveBeenCalled()
+  })
+})
+
+describe('EthereumStandardSignAndExecuteTask.run Permit2 signature the owner rejects (JUMEMB-250)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('approves the regular spender and sends the call without the permit', async () => {
+    vi.mocked(verifyOwnerSignature).mockResolvedValue('rejected')
+    const allowanceRun = vi
+      .spyOn(TaskPipeline.prototype, 'run')
+      .mockResolvedValue({ status: 'COMPLETED' })
+    const context = buildContext()
+
+    await task.run(context)
+
+    expect(allowanceRun).toHaveBeenCalledWith(context)
+    expect(await context.permit2SignerSupported).toBe(false)
+    expect(encodePermit2Data).not.toHaveBeenCalled()
+    expect(estimateTransactionRequest).not.toHaveBeenCalled()
+    expect(sendTransaction).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        to: UNIVERSAL_ROUTER,
+        data: ROUTER_CALLDATA,
+      })
+    )
+  })
+
+  it('pauses without sending when the approval pauses', async () => {
+    vi.mocked(verifyOwnerSignature).mockResolvedValue('rejected')
+    vi.spyOn(TaskPipeline.prototype, 'run').mockResolvedValue({
+      status: 'PAUSED',
+    })
+    const context = buildContext()
+
+    const result = await task.run(context)
+
+    expect(result.status).toBe('PAUSED')
+    expect(sendTransaction).not.toHaveBeenCalled()
   })
 })

@@ -2,6 +2,7 @@ import type { SDKClient } from '@lifi/sdk'
 import type { Address } from 'viem'
 import { getAccountCode } from '../actions/getAccountCode.js'
 import { acceptsRawEcdsaSignature } from './acceptsRawEcdsaSignature.js'
+import { hasRejectedOwnerSignature } from './verifyOwnerSignature.js'
 
 /**
  * Whether the account can produce a signature Uniswap Permit2 will accept.
@@ -27,6 +28,9 @@ export const canAccountUsePermit2 = async (
   }
   if (code === '0x') {
     return true
+  }
+  if (hasRejectedOwnerSignature(chainId, address, code)) {
+    return false
   }
   return acceptsRawEcdsaSignature(client, chainId, address)
 }

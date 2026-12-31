@@ -37,6 +37,7 @@ import {
   LIFI_PERMIT2_PROXY,
   PERMIT2_PROXY_NONCE,
   type Scenario,
+  type ScenarioOptions,
   WALLET_SIGNATURE,
 } from './harness.mock.js'
 
@@ -52,6 +53,26 @@ const buildPermit2Scenario = (): Scenario =>
     nativePermitSupported: false,
     accountCode: '0x',
   })
+
+/** Fails the first `eth_getCode` that follows a wallet signature. */
+const failCodeReadAfterSigning = (): Pick<
+  ScenarioOptions,
+  'beforeGetCode' | 'onSignTypedData'
+> => {
+  let failNextRead = false
+  return {
+    onSignTypedData: async () => {
+      failNextRead = true
+      return WALLET_SIGNATURE
+    },
+    beforeGetCode: () => {
+      if (failNextRead) {
+        failNextRead = false
+        throw new Error('rpc down')
+      }
+    },
+  }
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -198,5 +219,58 @@ describe('C7 — the SDK produces the Permit2 signature itself', () => {
             e.functionName !== 'allowance' && e.functionName !== 'nextNonce'
         )
     ).toHaveLength(18)
+  })
+})
+
+describe('JUMEMB-250 — an EIP-7702 owner whose delegate rejects its own Permit2 signature', () => {
+  it('approves the quote spender too and sends the swap directly', async () => {
+    const scenario = createScenario({
+      step: buildStep({ transactionRequest: buildTransactionRequest() }),
+      allowance: 0n,
+      nativePermitSupported: false,
+      accountCode: '0xef010036d3cbd800000000000000000000000000000002',
+      erc1271Response: `0xffffffff${'00'.repeat(28)}`,
+    })
+
+    await scenario.run()
+
+    expect(
+      scenario.events('signTypedData').map((event) => event.primaryType)
+    ).toEqual(['PermitTransferFrom'])
+
+    const sent = scenario.events('sendTransaction')
+    expect(
+      sent
+        .filter((event) => event.to === FROM_TOKEN_ADDRESS)
+        .map((event) => decodeApproval(event.data as Hex).spender)
+    ).toEqual([CANONICAL_PERMIT2, APPROVAL_ADDRESS])
+
+    const swap = sent.at(-1)!
+    expect(swap.to).toBe(APPROVAL_ADDRESS)
+    expect(swap.data).toBe(buildTransactionRequest().data)
+  })
+})
+
+describe('a failed code read right after signing', () => {
+  it('keeps the Permit2 signature of an EOA', async () => {
+    const scenario = createScenario({
+      step: buildStep({ transactionRequest: buildTransactionRequest() }),
+      allowance: 0n,
+      nativePermitSupported: false,
+      accountCode: '0x',
+      ...failCodeReadAfterSigning(),
+    })
+
+    await scenario.run()
+
+    const sent = scenario.events('sendTransaction')
+    expect(sent.map((event) => event.to)).toEqual([
+      FROM_TOKEN_ADDRESS,
+      LIFI_PERMIT2_PROXY,
+    ])
+    expect(decodeApproval(sent[0].data as Hex).spender).toBe(CANONICAL_PERMIT2)
+    expect(decodePermit2ProxyCall(sent[1].data as Hex).functionName).toBe(
+      'callDiamondWithPermit2'
+    )
   })
 })

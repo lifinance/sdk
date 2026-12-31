@@ -8,11 +8,15 @@ import { signTypedData } from 'viem/actions'
 import { getAction } from 'viem/utils'
 import { getNativePermit } from '../../permits/getNativePermit.js'
 import { isNativePermitValid } from '../../permits/isNativePermitValid.js'
+import { verifyNativePermit } from '../../permits/verifyNativePermit.js'
+import { verifyOwnerSignature } from '../../permits/verifyOwnerSignature.js'
 import type { EthereumStepExecutorContext } from '../../types.js'
 import { getActionWithFallback } from '../../utils/getActionWithFallback.js'
 import { isPermit2AllowanceLane } from '../../utils/getTypedDataLane.js'
 import { isValidSignature } from '../../utils/isValidSignature.js'
+import { EthereumCheckAllowanceTask } from './EthereumCheckAllowanceTask.js'
 import { getEthereumExecutionStrategy } from './helpers/getEthereumExecutionStrategy.js'
+import { resolvePermit2Support } from './helpers/resolvePermit2Support.js'
 
 export class EthereumNativePermitTask extends BaseStepExecutionTask {
   override async shouldRun(
@@ -132,6 +136,35 @@ export class EthereumNativePermitTask extends BaseStepExecutionTask {
         ...nativePermitData,
         signature,
       }
+
+      // A relayed step also signs a Permit2 message, so an owner that Permit2
+      // would reject cannot use it, even if the token accepts this permit.
+      const executionStrategy = await getEthereumExecutionStrategy(context)
+      const needsPermit2 =
+        executionStrategy === 'relayed' &&
+        (await resolvePermit2Support(context, executionStrategy))
+      const owner = {
+        chainId: fromChain.id,
+        address: updatedClient.account!.address,
+      }
+      const signatureVerdict = needsPermit2
+        ? await verifyOwnerSignature(client, {
+            ...owner,
+            typedData: signedPermit,
+          })
+        : await verifyNativePermit(client, {
+            ...owner,
+            tokenAddress: step.action.fromToken.address as Address,
+            permit: signedPermit,
+          })
+      if (signatureVerdict === 'rejected') {
+        // Permit2 checks the same ERC-1271 call, so approve the regular spender.
+        // A relayed step has no other spender: the allowance check fails it.
+        context.permit2SignerSupported = Promise.resolve(false)
+        statusManager.updateAction(step, action.type, 'DONE')
+        return new EthereumCheckAllowanceTask().run(context)
+      }
+
       signedTypedData.push(signedPermit)
     }
 

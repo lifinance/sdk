@@ -617,6 +617,7 @@ export const getNativePermit = async (
   const canUsePermits = await canAccountUseNativePermits(client, {
     chainId,
     address: ownerAddress,
+    tokenAddress,
   })
   if (!canUsePermits) {
     return undefined

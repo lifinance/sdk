@@ -3,9 +3,11 @@ import type { Address } from 'viem'
 import { getAccountCode } from '../actions/getAccountCode.js'
 import { acceptsRawEcdsaSignature } from './acceptsRawEcdsaSignature.js'
 import { isDelegationDesignatorCode } from './isDelegationDesignatorCode.js'
+import { hasRejectedNativePermit } from './verifyNativePermit.js'
 
 /**
- * Whether the account can produce a signature an EIP-2612 `permit` will accept.
+ * Whether the account can produce a signature the token's EIP-2612 `permit`
+ * will accept.
  *
  * Signing ECDSA is not the question — verification is. Tokens whose `permit`
  * routes through a `SignatureChecker` branch on `owner.code.length` exactly as
@@ -31,7 +33,11 @@ import { isDelegationDesignatorCode } from './isDelegationDesignatorCode.js'
  */
 export const canAccountUseNativePermits = async (
   client: SDKClient,
-  { chainId, address }: { chainId: number; address: Address }
+  {
+    chainId,
+    address,
+    tokenAddress,
+  }: { chainId: number; address: Address; tokenAddress: Address }
 ): Promise<boolean> => {
   const code = await getAccountCode({ client, chainId, address })
   // `undefined` means the lookup failed, not "no code" — `getAccountCode`
@@ -44,7 +50,10 @@ export const canAccountUseNativePermits = async (
   }
   // Shape first: only 7702 delegates reach the probe. See the note above on
   // `parseSignature` — deliberately narrower than the Permit2 gate.
-  if (!isDelegationDesignatorCode(code)) {
+  if (
+    !isDelegationDesignatorCode(code) ||
+    hasRejectedNativePermit(chainId, address, code, tokenAddress)
+  ) {
     return false
   }
   return acceptsRawEcdsaSignature(client, chainId, address)

@@ -1,6 +1,13 @@
-import { BaseStepExecutionTask, type TaskResult } from '@lifi/sdk'
+import {
+  BaseStepExecutionTask,
+  LiFiErrorCode,
+  type TaskResult,
+  TransactionError,
+} from '@lifi/sdk'
 import type { Address } from 'viem'
+import { getAccountCode } from '../../actions/getAccountCode.js'
 import { getAllowance } from '../../actions/getAllowance.js'
+import { hasRejectedOwnerSignature } from '../../permits/verifyOwnerSignature.js'
 import type { EthereumStepExecutorContext } from '../../types.js'
 import { getRequiredAllowance } from './helpers/getApprovalAmount.js'
 import { getEthereumExecutionStrategy } from './helpers/getEthereumExecutionStrategy.js'
@@ -45,6 +52,27 @@ export class EthereumCheckAllowanceTask extends BaseStepExecutionTask {
       spenderAddress,
       fromChain.id
     )
+
+    // A relayed step can only spend through Permit2, which rejects this owner's
+    // signature. Fail before the user pays for the approval.
+    if (
+      executionStrategy === 'relayed' &&
+      permit2Supported &&
+      allowance < requiredAllowance
+    ) {
+      const address = updatedClient.account!.address
+      const code = await getAccountCode({
+        client,
+        chainId: fromChain.id,
+        address,
+      })
+      if (code && hasRejectedOwnerSignature(fromChain.id, address, code)) {
+        throw new TransactionError(
+          LiFiErrorCode.TransactionUnprepared,
+          'Unable to prepare transaction. The smart account code of this wallet rejects its own signatures, which a relayed step needs.'
+        )
+      }
+    }
 
     statusManager.updateAction(step, action.type, 'DONE')
 

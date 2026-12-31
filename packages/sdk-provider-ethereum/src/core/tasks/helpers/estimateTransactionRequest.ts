@@ -1,7 +1,13 @@
-import type { SDKClient, TransactionParameters } from '@lifi/sdk'
+import {
+  LiFiErrorCode,
+  type SDKClient,
+  TransactionError,
+  type TransactionParameters,
+} from '@lifi/sdk'
 import type { Address, Client, Hex } from 'viem'
 import { estimateGas } from 'viem/actions'
 import { getActionWithFallback } from '../../../utils/getActionWithFallback.js'
+import { isExecutionReverted } from '../../../utils/isExecutionReverted.js'
 
 const GAS_ESTIMATION_BUFFER = 300_000n
 
@@ -33,7 +39,14 @@ export const estimateTransactionRequest = async (
         : estimatedGas
 
     transactionRequest.gas = baseGas + GAS_ESTIMATION_BUFFER
-  } catch (_) {
+  } catch (error) {
+    if (isExecutionReverted(error)) {
+      throw new TransactionError(
+        LiFiErrorCode.TransactionSimulationFailed,
+        'The transaction would revert, so it was not sent.',
+        error as Error
+      )
+    }
     // If estimation fails, add buffer to existing gas limit
     if (transactionRequest.gas) {
       transactionRequest.gas = transactionRequest.gas + GAS_ESTIMATION_BUFFER

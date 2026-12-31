@@ -4,7 +4,7 @@ import { call } from 'viem/actions'
 import { getAction } from 'viem/utils'
 import { getPublicClient } from '../client/publicClient.js'
 
-const ERC1271_ABI = [
+export const ERC1271_ABI = [
   {
     name: 'isValidSignature',
     type: 'function',
