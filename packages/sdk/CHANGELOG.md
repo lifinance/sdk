@@ -1,5 +1,25 @@
 # @lifi/sdk
 
+## 4.18.0
+
+### Minor Changes
+
+- [#601](https://github.com/lifinance/sdk/pull/601) [`d4f8e76`](https://github.com/lifinance/sdk/commit/d4f8e76cb32202a630f9bbc37fce256d80a7aad3) Thanks [@mmioana](https://github.com/mmioana)! - A route sent as one `wallet_sendCalls` now checks the balance for the whole bundle first, and stops with "The balance is too low." before any wallet request. `@lifi/sdk` exports `checkTokenRequirements` for this check.
+
+- [#563](https://github.com/lifinance/sdk/pull/563) [`6c7e372`](https://github.com/lifinance/sdk/commit/6c7e372abb091992cc2dae5b0e84ff8c689312fc) Thanks [@chybisov](https://github.com/chybisov)! - The balance check no longer lowers the amount of a step. Before this change, a source-token gap within the step slippage made the SDK send the balance instead of the quoted amount. The slippage is the on-chain tolerance of the swap, so the user could receive up to twice the slippage less than quoted, with no prompt. Now any gap stops the step with "The balance is too low." and the real numbers, before anything is sent.
+  
+  The time limit of the balance check goes from 10 to 15 seconds. When the limit ends, the balance check decides from the latest good balance read. A slow RPC no longer turns a small gap into "Could not read wallet balance".
+
+### Patch Changes
+
+- [#563](https://github.com/lifinance/sdk/pull/563) [`6c7e372`](https://github.com/lifinance/sdk/commit/6c7e372abb091992cc2dae5b0e84ff8c689312fc) Thanks [@chybisov](https://github.com/chybisov)! - A later step of a route now always gets a new transaction. Before a later step runs, the SDK drops its transaction request, so the prepare task quotes the step again for the amount that arrived from the previous step. This also applies when the amount did not change, and when the previous step's status reported no received amount. Before this change, `executeRoute` on a stored route could sign a transaction request from an earlier run. A step with an open transaction still waits for that transaction and does not quote again.
+
+- [#596](https://github.com/lifinance/sdk/pull/596) [`e8964f3`](https://github.com/lifinance/sdk/commit/e8964f3db2b38da914912829e0fac0afc14938b2) Thanks [@Kayanski](https://github.com/Kayanski)! - When the balance check cannot read the wallet balance, the `BalanceError` cause now names the chain and tokens, and an RPC error stays the cause when a later read times out.
+
+- [#602](https://github.com/lifinance/sdk/pull/602) [`5535e95`](https://github.com/lifinance/sdk/commit/5535e9576da3a1ae2748a3b3ee83b73a459df3b6) Thanks [@mmioana](https://github.com/mmioana)! - A multi-swap route that runs step by step no longer fails with a 400 from `/advanced/stepTransaction` after the user approved the tokens. After an approval, the SDK now keeps the transaction and the amount that came with the route.
+  
+  `resumeRoute` ("Try again") no longer fails with the same 400 on EVM chains. It now keeps the transactions that came with the route and drops only the ones the SDK fetched.
+
 ## 4.17.0
 
 ### Minor Changes
