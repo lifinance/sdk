@@ -92,10 +92,24 @@ export const resumeRoute = async (
 const ownsExecution = (route: RouteExtended): boolean =>
   executionState.get(route.id)?.route === route
 
-/** An approval step has the same token on both sides. */
-const isApprovalStep = ({ action }: LiFiStepExtended): boolean =>
-  action.fromChainId === action.toChainId &&
-  action.fromToken.address === action.toToken.address
+// ERC-20 approve(address,uint256): selector, padded spender, and amount.
+const ERC20_APPROVE_CALLDATA = /^0x095ea7b30{24}[0-9a-f]{104}$/i
+
+const isApprovalStep = ({
+  action,
+  transactionRequest,
+}: LiFiStepExtended): boolean => {
+  const { to, data, value } = transactionRequest ?? {}
+  return (
+    action.fromChainId === action.toChainId &&
+    data !== undefined &&
+    ERC20_APPROVE_CALLDATA.test(data) &&
+    to !== undefined &&
+    /^0x[0-9a-f]{40}$/i.test(to) &&
+    to.toLowerCase() === action.fromToken.address.toLowerCase() &&
+    (value === undefined || /^(?:0x)?0+$/i.test(value))
+  )
+}
 
 /**
  * Adds the steps that have no transaction yet to

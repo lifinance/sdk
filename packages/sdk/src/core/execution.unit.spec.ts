@@ -506,18 +506,29 @@ describe('a later step', () => {
   })
 
   const token = (address: string): Partial<Token> => ({ address })
+  const tokenA = '0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa'
+  const tokenB = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
   const swapAction = {
     fromChainId: 1,
     toChainId: 1,
-    fromToken: token('0xaaa'),
-    toToken: token('0xbbb'),
+    fromToken: token(tokenA),
+    toToken: token(tokenB),
   }
-  const approvalAction = { ...swapAction, toToken: token('0xaaa') }
+  const approvalAction = { ...swapAction, toToken: token(tokenA.toLowerCase()) }
+  const spenderWord = 'c'.repeat(40).padStart(64, '0')
+  const amountWord = '3e8'.padStart(64, '0')
+  const approvalTransaction = {
+    data: `0x095ea7b3${spenderWord}${amountWord}`,
+    to: tokenA.toLowerCase(),
+    value: '0x0',
+  }
+  const swapTransaction = { data: '0xswap' }
 
   /** Runs a route whose first step is done and received `receivedAmount`. */
   const runSecondStep = async (
     receivedAmount: string | undefined,
-    firstAction: object = swapAction
+    firstAction: object = swapAction,
+    firstTransaction?: LiFiStepExtended['transactionRequest']
   ): Promise<Partial<LiFiStepExtended>> => {
     let seen: Partial<LiFiStepExtended> = {}
     const executor: StepExecutor = {
@@ -551,6 +562,7 @@ describe('a later step', () => {
         {
           id: 'step-1',
           action: { ...firstAction, fromAddress: '0xabc', fromAmount: '500' },
+          transactionRequest: firstTransaction,
           execution: {
             startedAt: 0,
             status: 'DONE',
@@ -601,15 +613,48 @@ describe('a later step', () => {
   // The API cannot build the transaction of a multi-swap step again. The
   // approval can be for another token, so its amount says nothing.
   it.each(['1000', '999', undefined])(
-    'keeps the transaction request and the amount of the route after an approval (received: %s)',
+    'keeps the quote after an approval whose token addresses differ in case (received: %s)',
     async (receivedAmount) => {
-      const seen = await runSecondStep(receivedAmount, approvalAction)
+      const seen = await runSecondStep(
+        receivedAmount,
+        approvalAction,
+        approvalTransaction
+      )
 
       expect(seen.action?.fromAmount).toBe('1000')
       expect(seen.includedSteps?.[0].action.fromAmount).toBe('1000')
       expect(seen.transactionRequest).toEqual({ data: '0xquoted' })
     }
   )
+
+  it.each([
+    [
+      'a same-token transfer',
+      { ...approvalTransaction, data: `0xa9059cbb${spenderWord}${amountWord}` },
+    ],
+    [
+      'an approve selector without arguments',
+      { ...approvalTransaction, data: '0x095ea7b3' },
+    ],
+    [
+      'an approve call to a different contract',
+      { ...approvalTransaction, to: tokenB },
+    ],
+    [
+      'an approve call that sends native value',
+      { ...approvalTransaction, value: '0x1' },
+    ],
+  ])('does not preserve the quote after %s', async (_name, transaction) => {
+    const seen = await runSecondStep(
+      '999',
+      { ...approvalAction, toToken: approvalAction.fromToken },
+      transaction
+    )
+
+    expect(seen.action?.fromAmount).toBe('999')
+    expect(seen.includedSteps?.[0].action.fromAmount).toBe('999')
+    expect(seen.transactionRequest).toBeUndefined()
+  })
 
   /**
    * Runs approval + swap (or the swap alone) until the swap fails, then runs
@@ -667,7 +712,7 @@ describe('a later step', () => {
         {
           id: 'approve',
           action: { ...approvalAction, fromAddress: '0xabc' },
-          transactionRequest: quoted && { data: '0xapprove' },
+          transactionRequest: quoted && approvalTransaction,
         },
         {
           id: 'swap',
@@ -768,11 +813,11 @@ describe('a later step', () => {
     id: string,
     action: object,
     fromAmount: string,
-    data?: string
+    transactionRequest?: LiFiStepExtended['transactionRequest']
   ): object => ({
     id,
     action: { ...action, fromAddress: '0xabc', fromAmount },
-    transactionRequest: data && { data },
+    transactionRequest,
   })
 
   const routeOf = (
@@ -782,14 +827,19 @@ describe('a later step', () => {
     ({ id: routeId, steps, ...extra }) as unknown as RouteExtended
 
   const multiSwap = (): object[] => [
-    stepOf('approve-a', approvalAction, '1000', '0xapproveA'),
-    stepOf('approve-b', approvalAction, '2000', '0xapproveB'),
-    stepOf('swap', swapAction, '1000', '0xswap'),
+    stepOf('approve-a', approvalAction, '1000', approvalTransaction),
+    stepOf(
+      'approve-b',
+      { ...approvalAction, fromToken: token(tokenB), toToken: token(tokenB) },
+      '2000',
+      { ...approvalTransaction, to: tokenB }
+    ),
+    stepOf('swap', swapAction, '1000', swapTransaction),
   ]
   const multiSwapAsQuoted: StartedStep[] = [
-    { id: 'approve-a', fromAmount: '1000', data: '0xapproveA' },
-    { id: 'approve-b', fromAmount: '2000', data: '0xapproveB' },
-    { id: 'swap', fromAmount: '1000', data: '0xswap' },
+    { id: 'approve-a', fromAmount: '1000', data: approvalTransaction.data },
+    { id: 'approve-b', fromAmount: '2000', data: approvalTransaction.data },
+    { id: 'swap', fromAmount: '1000', data: swapTransaction.data },
   ]
 
   it('runs every step of a multi-swap with two approvals as quoted', async () => {
@@ -815,19 +865,18 @@ describe('a later step', () => {
     ).toEqual(multiSwapAsQuoted)
   })
 
-  // The native token has the same address on every EVM chain.
-  it('does not take a bridge of the same token address for an approval', async () => {
+  it('refreshes the quote after a cross-chain step even with approval calldata', async () => {
     const bridge = { ...approvalAction, toChainId: 10 }
 
     expect(
       await runRoute(
         routeOf([
-          stepOf('bridge', bridge, '1000', '0xbridge'),
-          stepOf('swap', swapAction, '1000', '0xswap'),
+          stepOf('bridge', bridge, '1000', approvalTransaction),
+          stepOf('swap', swapAction, '1000', swapTransaction),
         ])
       )
     ).toEqual([
-      { id: 'bridge', fromAmount: '1000', data: '0xbridge' },
+      { id: 'bridge', fromAmount: '1000', data: approvalTransaction.data },
       { id: 'swap', fromAmount: '500', data: undefined },
     ])
   })
@@ -836,12 +885,12 @@ describe('a later step', () => {
     expect(
       await runRoute(
         routeOf([
-          stepOf('approve', approvalAction, '1000'),
+          stepOf('approve', approvalAction, '1000', approvalTransaction),
           stepOf('deposit', swapAction, '1000'),
         ])
       )
     ).toEqual([
-      { id: 'approve', fromAmount: '1000', data: undefined },
+      { id: 'approve', fromAmount: '1000', data: approvalTransaction.data },
       { id: 'deposit', fromAmount: '500', data: undefined },
     ])
   })
@@ -892,8 +941,8 @@ describe('a later step', () => {
   it('remembers the fetched transactions of earlier runs', async () => {
     const route = routeOf(
       [
-        stepOf('approve', approvalAction, '1000', '0xold'),
-        stepOf('deposit', swapAction, '1000', '0xold'),
+        stepOf('approve', approvalAction, '1000', approvalTransaction),
+        stepOf('deposit', swapAction, '1000', { data: '0xold' }),
         stepOf('last', swapAction, '1000'),
       ],
       { stepIdsWithFetchedTransaction: ['approve', 'deposit'] }
