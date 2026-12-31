@@ -123,6 +123,37 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
+describe('checkBalance — extra native amount', () => {
+  const holds = (eth: bigint) =>
+    buildClient([
+      {
+        [USDC.address.toLowerCase()]: 1_000_000n,
+        [NATIVE_ETH.address]: eth,
+      },
+    ]).client
+
+  it('requires it on top of the source token', async () => {
+    const options = { extraNativeAmount: 500n }
+    await expect(
+      checkBalance(holds(500n), WALLET, buildStep(), options)
+    ).resolves.toBeUndefined()
+    await expect(
+      checkBalance(holds(499n), WALLET, buildStep(), options)
+    ).rejects.toMatchObject({ code: LiFiErrorCode.BalanceError })
+  })
+
+  it('adds it to a native source', async () => {
+    const step = buildStep({ fromToken: NATIVE_ETH, fromAmount: '100' })
+    const options = { extraNativeAmount: 500n }
+    await expect(
+      checkBalance(holds(600n), WALLET, step, options)
+    ).resolves.toBeUndefined()
+    await expect(
+      checkBalance(holds(599n), WALLET, step, options)
+    ).rejects.toMatchObject({ code: LiFiErrorCode.BalanceError })
+  })
+})
+
 describe('checkBalance — source token', () => {
   it('passes when balance >= source amount and no overhead', async () => {
     const { client } = buildClient([

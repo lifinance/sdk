@@ -557,6 +557,190 @@ describe('executeBatchedSteps', () => {
       await expect(result).resolves.toBe(true)
       expect(steps.some((s) => s.execution?.status === 'FAILED')).toBe(false)
     })
+
+    describe('when the steps run one by one', () => {
+      const NATIVE_VALUE = 500n
+
+      /** Two steps; the second sends a native source only in its `value`. */
+      const multiSwap = (): LiFiStepExtended[] => {
+        const steps = twoSteps()
+        steps[1]!.transactionRequest!.value = NATIVE_VALUE as never
+        return steps
+      }
+
+      /** Plenty of every token, and `native` of the native token. */
+      const holdsNative = (native: bigint): void => {
+        getBalance.mockImplementation(
+          async (_client: unknown, _wallet: string, tokens: Token[]) =>
+            tokens.map((token) => ({
+              ...token,
+              amount: token.symbol === 'ETH' ? native : 10n ** 24n,
+            }))
+        )
+      }
+
+      const expectShortfall = async (
+        steps: LiFiStepExtended[]
+      ): Promise<void> => {
+        const result = expect(run(steps)).rejects.toMatchObject({
+          code: LiFiErrorCode.BalanceError,
+        })
+        await vi.runAllTimersAsync()
+        await result
+      }
+
+      beforeEach(() => {
+        isBatchingSupported.mockResolvedValue(false)
+      })
+
+      it('fails only the first step, before any wallet request', async () => {
+        holdsNative(NATIVE_VALUE - 1n)
+        const steps = multiSwap()
+
+        await expectShortfall(steps)
+
+        expect(switchChain).not.toHaveBeenCalled()
+        expect(sendCalls).not.toHaveBeenCalled()
+        expect(steps[0]!.execution?.status).toBe('FAILED')
+        expect(steps[0]!.execution?.actions).toMatchObject([
+          {
+            type: 'SWAP',
+            status: 'FAILED',
+            error: { code: LiFiErrorCode.BalanceError },
+          },
+        ])
+        expect(steps[1]!.execution).toBeUndefined()
+      })
+
+      it('only marks the first step as started when the wallet holds enough', async () => {
+        holdsNative(NATIVE_VALUE)
+        const steps = multiSwap()
+        const before = structuredClone(steps)
+
+        await expect(run(steps)).resolves.toBe(false)
+
+        expect(getBalance).toHaveBeenCalledTimes(1)
+        expect(steps[0]!.execution).toMatchObject({
+          status: 'PENDING',
+          actions: [],
+        })
+        expect({ ...steps[0], execution: undefined }).toEqual(before[0])
+        expect(steps[1]).toEqual(before[1])
+      })
+
+      it('shows the first step as started while it reads the balance', async () => {
+        const read = walletHolds(10n ** 24n)
+        const steps = multiSwap()
+        getBalance.mockImplementation((...args) => {
+          expect(steps[0]!.execution?.status).toBe('PENDING')
+          expect(statusManager.updateStepInRoute).toHaveBeenCalledWith(steps[0])
+          return read(...(args as [unknown, string, Token[]]))
+        })
+
+        await expect(run(steps)).resolves.toBe(false)
+
+        expect(getBalance).toHaveBeenCalledTimes(1)
+      })
+
+      it('counts only the gas of the last step', async () => {
+        const steps = multiSwap()
+        for (const step of steps) {
+          step.estimate.gasCosts = [
+            {
+              type: 'SEND',
+              amount: '7',
+              token: buildFromChain(SOURCE_CHAIN).nativeToken,
+            },
+          ] as never
+        }
+
+        holdsNative(NATIVE_VALUE + 7n)
+        await expect(run(steps)).resolves.toBe(false)
+
+        holdsNative(NATIVE_VALUE + 6n)
+        await expectShortfall(steps)
+      })
+
+      it('leaves gas out when the integrator says the wallet does not pay it', async () => {
+        const steps = multiSwap()
+        steps[1]!.estimate.gasCosts = [
+          {
+            type: 'SEND',
+            amount: '7',
+            token: buildFromChain(SOURCE_CHAIN).nativeToken,
+          },
+        ] as never
+        holdsNative(NATIVE_VALUE)
+
+        await expect(run(steps, false)).resolves.toBe(false)
+      })
+
+      it('fails the first step when the balance cannot be read', async () => {
+        getBalance.mockRejectedValue(new Error('rpc down'))
+        const steps = multiSwap()
+
+        await expectShortfall(steps)
+
+        expect(steps[0]!.execution?.error?.message).toContain(
+          'Could not read wallet balance.'
+        )
+        expect(steps[1]!.execution).toBeUndefined()
+      })
+
+      it('also checks steps that cannot be bundled in any wallet', async () => {
+        isBatchingSupported.mockResolvedValue(true)
+        holdsNative(NATIVE_VALUE - 1n)
+        const steps = multiSwap()
+        // An allowance that the SDK sets, and no step approves it.
+        steps[1]!.estimate.approvalAddress = ROUTER
+
+        await expectShortfall(steps)
+
+        expect(isBatchingSupported).not.toHaveBeenCalled()
+      })
+
+      it('does not check steps without a transaction', async () => {
+        holdsNative(0n)
+
+        await expect(
+          run(multiSwap().map((step) => restarted(step)))
+        ).resolves.toBe(false)
+
+        expect(getBalance).not.toHaveBeenCalled()
+      })
+
+      it('does not check when a transaction is open', async () => {
+        holdsNative(0n)
+        const steps = multiSwap()
+        withOpenAction(steps[0]!, { txHash: TX_HASH })
+
+        await expect(run(steps)).resolves.toBe(false)
+
+        expect(getBalance).not.toHaveBeenCalled()
+      })
+
+      it.each([
+        ['passes', NATIVE_VALUE],
+        ['fails', 0n],
+      ])(
+        'does not go on or write a failure when the route is stopped and the check %s',
+        async (_name, native) => {
+          holdsNative(native)
+          vi.mocked(client.getChainById).mockImplementation(async (id) => {
+            stepExecutor.allowExecution = false
+            return buildFromChain(id)
+          })
+          const steps = multiSwap()
+
+          const result = run(steps)
+          await vi.runAllTimersAsync()
+
+          await expect(result).resolves.toBe(true)
+          expect(steps[0]!.execution?.status).toBe('PENDING')
+          expect(steps[1]!.execution).toBeUndefined()
+        }
+      )
+    })
   })
 
   describe('restart', () => {

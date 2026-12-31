@@ -44,13 +44,19 @@ export type CheckBalanceOptions = {
    * `true`.
    */
   walletPaysNativeFees?: boolean
+  /**
+   * Native amount the transaction transfers on top of the step's source amount
+   * and fees, e.g. the native source of a multi-swap step that names another
+   * token. Defaults to 0.
+   */
+  extraNativeAmount?: bigint
 }
 
 /**
  * Verifies that the wallet holds enough of every token required to execute
- * the step on its source chain — the source-token amount, any gas costs, and
- * any non-included fee costs. See `checkTokenRequirements` for the balance
- * read, its retries and its errors.
+ * the step on its source chain — the source-token amount, any extra native
+ * amount, any gas costs, and any non-included fee costs. See
+ * `checkTokenRequirements` for the balance read, its retries and its errors.
  *
  * The check never changes the step. The slippage is the on-chain tolerance
  * of the swap; spending it here on a balance gap as well would let the user
@@ -94,6 +100,9 @@ export const checkBalance = async (
     requirements.set(key, req)
   }
   add(step.action.fromToken, BigInt(step.action.fromAmount), 'source')
+  if (options.extraNativeAmount) {
+    add(fromChain.nativeToken, options.extraNativeAmount, 'source')
+  }
   if (walletPaysGas) {
     for (const gas of step.estimate?.gasCosts ?? []) {
       add(gas.token, BigInt(gas.amount), 'gas')

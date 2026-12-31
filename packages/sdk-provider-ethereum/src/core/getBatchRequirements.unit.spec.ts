@@ -95,6 +95,7 @@ const required = async (
   options: {
     walletPaysGas?: WalletPaysGas
     nonStandardNativeDecimals?: boolean
+    oneByOne?: boolean
   } = {}
 ): Promise<Record<string, bigint>> => {
   const requirements = await getBatchRequirements({
@@ -106,6 +107,7 @@ const required = async (
       nonStandardNativeDecimals: options.nonStandardNativeDecimals,
     } as ExtendedChain,
     walletPaysGas: options.walletPaysGas,
+    oneByOne: options.oneByOne,
   })
   return Object.fromEntries(
     requirements
@@ -232,5 +234,31 @@ describe('getBatchRequirements', () => {
         { nonStandardNativeDecimals: true }
       )
     ).toEqual({ USDC: 100n })
+  })
+
+  describe('one by one', () => {
+    it('counts only the gas of the last step', async () => {
+      expect(
+        await required(
+          [
+            approve(USDC, 100n, { gas: 3n }),
+            step({ from: USDC, to: DAI, amount: 100n, value: 50n, gas: 5n }),
+          ],
+          { oneByOne: true }
+        )
+      ).toEqual({ USDC: 100n, ETH: 55n })
+    })
+
+    it('leaves out gas when an earlier step outputs the native token', async () => {
+      expect(
+        await required(
+          [
+            step({ from: USDC, to: ETH, amount: 100n, gas: 3n }),
+            step({ from: ETH, to: DAI, amount: 90n, value: 90n, gas: 4n }),
+          ],
+          { oneByOne: true }
+        )
+      ).toEqual({ USDC: 100n })
+    })
   })
 })
