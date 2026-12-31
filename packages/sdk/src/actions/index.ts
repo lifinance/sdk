@@ -62,7 +62,37 @@ import {
 } from './patchContractCalls.js'
 import { relayTransaction } from './relayTransaction.js'
 
+import {
+  getMaxySellOrder,
+  getMaxySellPrice,
+  type MaxySellOrder,
+  type MaxySellPrice,
+  type MaxySellPriceRequest,
+  type MaxySellQuote,
+  type MaxySellReference,
+  type MaxySellRequest,
+  prepareMaxySell,
+  submitMaxySell,
+} from './maxySell.js'
+
 export type Actions = {
+  getMaxySellPrice: (
+    params: MaxySellPriceRequest,
+    options?: RequestOptions
+  ) => Promise<MaxySellPrice>
+  prepareMaxySell: (
+    params: MaxySellRequest,
+    options?: RequestOptions
+  ) => Promise<MaxySellQuote>
+  submitMaxySell: (
+    ref: MaxySellReference,
+    signature: `0x${string}`,
+    options?: RequestOptions
+  ) => Promise<MaxySellOrder>
+  getMaxySellOrder: (
+    ref: MaxySellReference,
+    options?: RequestOptions
+  ) => Promise<MaxySellOrder>
   /**
    * Get all available chains
    * @param params - The configuration of the requested chains
@@ -307,6 +337,13 @@ export type Actions = {
 
 export function actions(client: SDKClient): Actions {
   return {
+    getMaxySellPrice: (params, options) =>
+      getMaxySellPrice(client, params, options),
+    prepareMaxySell: (params, options) =>
+      prepareMaxySell(client, params, options),
+    submitMaxySell: (ref, signature, options) =>
+      submitMaxySell(client, ref, signature, options),
+    getMaxySellOrder: (ref, options) => getMaxySellOrder(client, ref, options),
     getChains: (params, options) => getChains(client, params, options),
     getConnections: (params, options) =>
       getConnections(client, params, options),

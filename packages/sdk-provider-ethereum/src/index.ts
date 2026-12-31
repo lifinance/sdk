@@ -11,6 +11,12 @@ export {
 } from './actions/setAllowance.js'
 export { EthereumProvider } from './EthereumProvider.js'
 export {
+  type AuthorizedMaxySell,
+  authorizeMaxySell,
+} from './authorizeMaxySell.js'
+export { authorizePreparedMaxySell } from './authorizePreparedMaxySell.js'
+export type { MaxySellTerms } from './maxySellTerms.js'
+export {
   isHyperliquidAgentStep,
   isHyperliquidOrderMessage,
 } from './hyperliquid/isHyperliquidAgentStep.js'
