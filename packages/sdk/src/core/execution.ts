@@ -79,7 +79,7 @@ export const resumeRoute = async (
   // Restart from a copy: the caller's route (e.g. an integrator's store) must
   // only change through `updateRouteHook`.
   const restartRoute = structuredClone<RouteExtended>(route)
-  prepareRestart(restartRoute)
+  prepareRestart(restartRoute, client)
 
   return executeRoute(client, restartRoute, executionOptions)
 }
@@ -92,10 +92,54 @@ export const resumeRoute = async (
 const ownsExecution = (route: RouteExtended): boolean =>
   executionState.get(route.id)?.route === route
 
+// ERC-20 approve(address,uint256): selector, padded spender, and amount.
+const ERC20_APPROVE_CALLDATA = /^0x095ea7b30{24}[0-9a-f]{104}$/i
+
+const isApprovalStep = ({
+  action,
+  transactionRequest,
+}: LiFiStepExtended): boolean => {
+  const { to, data, value } = transactionRequest ?? {}
+  return (
+    action.fromChainId === action.toChainId &&
+    data !== undefined &&
+    ERC20_APPROVE_CALLDATA.test(data) &&
+    to !== undefined &&
+    /^0x[0-9a-f]{40}$/i.test(to) &&
+    to.toLowerCase() === action.fromToken.address.toLowerCase() &&
+    (value === undefined || /^(?:0x)?0+$/i.test(value))
+  )
+}
+
+/**
+ * Adds the steps that have no transaction yet to
+ * `route.stepIdsWithFetchedTransaction`. A route that an older SDK version ran
+ * has no list, and its transactions can be from either source: it stays
+ * without one.
+ */
+const recordFetchedTransactions = (route: RouteExtended): void => {
+  if (
+    !route.stepIdsWithFetchedTransaction &&
+    route.steps.some((step) => step.execution) &&
+    route.steps.some((step) => step.transactionRequest)
+  ) {
+    return
+  }
+  const ids = new Set(route.stepIdsWithFetchedTransaction)
+  for (const step of route.steps) {
+    if (!step.transactionRequest) {
+      ids.add(step.id)
+    }
+  }
+  route.stepIdsWithFetchedTransaction = [...ids]
+}
+
 const executeSteps = async (
   client: SDKClient,
   route: RouteExtended
 ): Promise<RouteExtended> => {
+  recordFetchedTransactions(route)
+
   // A provider's multi-step batch is tried once per run, before any step of
   // the route is DONE. After a fallback the rest of the route runs per step.
   let tryBatch = !route.steps.some((step) => step.execution?.status === 'DONE')
@@ -120,10 +164,20 @@ const executeSteps = async (
       continue
     }
 
-    if (previousStep) {
+    // An approval does not change what the next step needs, so a transaction
+    // that came with the route is still valid, and the API may not be able to
+    // build it again (multi-swap). The amount stays too: the approval can be
+    // for another token.
+    const keepAsQuoted =
+      Boolean(step.transactionRequest?.data) &&
+      previousStep !== undefined &&
+      isApprovalStep(previousStep) &&
+      !route.stepIdsWithFetchedTransaction?.includes(step.id)
+
+    if (previousStep && !keepAsQuoted) {
       // Without a transaction request, the prepare task quotes a later step
-      // again. Drop it always: a stored route can carry the request of an
-      // earlier run, and a new run through `executeRoute` (no
+      // again. Drop it in all other cases: a stored route can carry the
+      // request of an earlier run, and a new run through `executeRoute` (no
       // `prepareRestart`) would reuse it, also when the amount did not change
       // or the previous step reported no received amount.
       // `estimate` and `typedData` stay: `stepComparison` compares the fresh
@@ -134,7 +188,7 @@ const executeSteps = async (
 
     // Update step fromAmount using output of the previous step execution. In the future this should be handled by calling `updateRoute`
     const receivedAmount = previousStep?.execution?.toAmount
-    if (receivedAmount) {
+    if (receivedAmount && !keepAsQuoted) {
       step.action.fromAmount = receivedAmount
       if (step.includedSteps?.length) {
         step.includedSteps[0].action.fromAmount = receivedAmount

@@ -55,11 +55,18 @@ const RECEIVED_AMOUNT = '1480000'
 
 /**
  * The lane of `erc20SwapSufficientAllowance.flow.spec.ts`: no Permit2,
- * enough allowance, one wallet prompt. The re-quote answers with a
- * transaction, as the real endpoint does: `prepareRestart` drops the step's
- * `transactionRequest` before "Try again".
+ * enough allowance, one wallet prompt. The re-quote answers with a new
+ * transaction by default, as the real endpoint does for most tools.
  */
-const buildRejectScenario = (): Scenario =>
+const buildRejectScenario = (
+  onStepTransaction = (requested: LiFiStep): LiFiStep => {
+    const { typedData: _typedData, ...rest } = requested
+    return {
+      ...rest,
+      transactionRequest: buildTransactionRequest({ data: SWAP_CALLDATA }),
+    } as LiFiStep
+  }
+): Scenario =>
   createScenario({
     chain: {
       ...buildChain(),
@@ -70,13 +77,7 @@ const buildRejectScenario = (): Scenario =>
       transactionRequest: buildTransactionRequest({ data: SWAP_CALLDATA }),
     }),
     allowance: BigInt(FROM_AMOUNT),
-    onStepTransaction: (requested: LiFiStep) => {
-      const { typedData: _typedData, ...rest } = requested
-      return {
-        ...rest,
-        transactionRequest: buildTransactionRequest({ data: SWAP_CALLDATA }),
-      } as LiFiStep
-    },
+    onStepTransaction,
   })
 
 let statusApi: StatusApi
@@ -183,5 +184,24 @@ describe('the user rejects the sendTransaction prompt', () => {
     // main: the final same-chain txHash/txLink come from the LI.FI /status answer (core WaitForTransactionStatusTask)
     expect(swap?.txHash).toBe(txHash)
     expect(swap?.txLink).toBe(`https://polygonscan.example/tx/${txHash}`)
+  })
+
+  // Multi-swap: the API returns the transaction it is sent, and answers 400
+  // without one.
+  it('sends the transaction of the route to the API again on "Try again"', async () => {
+    const requested: unknown[] = []
+    const scenario = buildRejectScenario((step) => {
+      requested.push(step.transactionRequest?.data)
+      if (!step.transactionRequest) {
+        throw new Error('400')
+      }
+      return step
+    })
+    await scenario.runExpectingFailure()
+
+    await scenario.retry()
+
+    expect(requested).toEqual([SWAP_CALLDATA, SWAP_CALLDATA])
+    expect(scenario.executedStep().execution?.status).toBe('DONE')
   })
 })

@@ -86,8 +86,8 @@ const getSharedOpenBatch = (steps: LiFiStepExtended[]): Hash | undefined => {
  * again. Any other open transaction falls back to per-step execution, whose
  * pipeline resumes each step on its own.
  *
- * A restart (`prepareRestart`) drops every `transactionRequest`. The steps
- * without one are fetched again (`/stepTransaction` and `stepComparison`, as
+ * A restart (`prepareRestart`) keeps only the transactions that came with the
+ * route. The steps without one are fetched again (`/stepTransaction` and `stepComparison`, as
  * per step) and judged by `canBatchSteps`: if they pass, the restart signs a
  * new bundle; if not, they are reset and run per step.
  *
@@ -134,9 +134,10 @@ export async function executeBatchedSteps(
     return false
   }
 
-  // A restart (`prepareRestart`) drops every `transactionRequest`; they are
-  // fetched again below, before the steps are judged. A step that kept its
-  // transaction is judged now, before anything is fetched or prompted.
+  // A restart (`prepareRestart`) drops the transactions the SDK fetched; they
+  // are fetched again below, before the steps are judged. When every step has
+  // its transaction, they are judged now, before anything is fetched or
+  // prompted.
   const needsTransactions = steps.some((step) => !step.transactionRequest)
   // Only a restart of steps that ran before is fetched: `prepareRestart`
   // keeps each step's execution, and the batch path initializes every step.

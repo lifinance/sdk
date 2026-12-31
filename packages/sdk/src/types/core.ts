@@ -204,6 +204,13 @@ export type RouteExecutionDataDictionary = Partial<
 
 export interface RouteExtended extends Omit<Route, 'steps'> {
   steps: LiFiStepExtended[]
+  /**
+   * Ids of the steps whose transaction the SDK fetches, because the route came
+   * without it. If the stored route runs again, the SDK fetches a new one
+   * instead of using the old one. Missing when it is not known, e.g. an older
+   * SDK version ran the route.
+   */
+  stepIdsWithFetchedTransaction?: string[]
 }
 
 export interface LiFiStepExtended extends LiFiStep {

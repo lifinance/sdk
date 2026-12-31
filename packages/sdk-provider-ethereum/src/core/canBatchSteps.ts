@@ -92,8 +92,8 @@ const isSelfContainedStep = (
  * without their transactions: two or more steps on one chain, none of them
  * DONE, none on a relayed or gasless lane.
  *
- * A restart (`prepareRestart`) drops every `transactionRequest`, so this is
- * the check made before the steps are fetched again. `canBatchSteps`
+ * A restart (`prepareRestart`) drops the transactions the SDK fetched, so this
+ * is the check made before the steps are fetched again. `canBatchSteps`
  * decides once they have their transactions.
  */
 export function mayBatchSteps(steps: LiFiStepExtended[]): boolean {
