@@ -11,6 +11,7 @@ import {
   LiFiErrorCode,
   type LiFiStepExtended,
   type SDKClient,
+  type SDKError,
   type StatusManager,
   stepComparison,
   type StepExecutor,
@@ -79,7 +80,9 @@ const getSharedOpenBatch = (steps: LiFiStepExtended[]): Hash | undefined => {
  *
  * Before it asks the wallet for anything, it checks that the wallet holds
  * what the whole bundle needs (`getBatchRequirements`). A shortfall fails
- * every step with `BalanceError`.
+ * every step with `BalanceError`. Steps that cannot be bundled but all have
+ * their transaction get the same check before the first one runs, so the user
+ * does not pay for an approval of a swap they cannot fund.
  *
  * Resume follows the rules in `@lifi/sdk` `transactionState.ts`. If every
  * step follows one open batch, the batch is only waited for and never signed
@@ -147,19 +150,16 @@ export async function executeBatchedSteps(
   if (!openBatchId && needsTransactions && !isRestart) {
     return false
   }
-  if (!openBatchId && !needsTransactions && !canBatchSteps(steps)) {
-    return false
-  }
 
   // A resume waits for the batch the wallet already has, so it does not
   // check the capability again.
   if (!openBatchId) {
-    const batchingSupported = await isBatchingSupported(client, {
-      client: walletClient,
-      chainId,
-    })
-    if (!batchingSupported) {
-      return false
+    const canBundle =
+      (needsTransactions || canBatchSteps(steps)) &&
+      (await isBatchingSupported(client, { client: walletClient, chainId }))
+    if (!canBundle) {
+      // Without its transaction, a step does not show all it needs.
+      return needsTransactions ? false : checkBeforeFirstStep(options)
     }
   }
 
@@ -306,12 +306,7 @@ export async function executeBatchedSteps(
       throw parsed
     }
 
-    const failure = {
-      error: {
-        message: parsed.cause?.message ?? parsed.message,
-        code: parsed.code,
-      },
-    }
+    const failure = getFailure(parsed)
 
     // Atomic wallet batch: steps that have not finished fail together.
     // Steps already marked DONE after a mined receipt stay DONE.
@@ -331,6 +326,65 @@ export async function executeBatchedSteps(
 
     throw parsed
   }
+}
+
+const getFailure = (
+  error: Pick<SDKError, 'message' | 'code'> & { cause?: Error }
+): Pick<ExecutionAction, 'error'> => ({
+  error: {
+    message: error.cause?.message ?? error.message,
+    code: error.code,
+  },
+})
+
+/**
+ * Checks that the wallet holds what `steps` need when they run one by one. A
+ * shortfall fails the first step, as its own balance check would.
+ *
+ * @returns `true` when the route was stopped during the check, otherwise
+ *   `false`: the first step is marked as started and the steps run per step.
+ */
+async function checkBeforeFirstStep({
+  client,
+  steps,
+  stepExecutor,
+  statusManager,
+  walletPaysGas,
+}: ExecuteBatchedStepsOptions): Promise<boolean> {
+  const step = steps[0]!
+  const chainId = step.action.fromChainId
+  // A low balance is read again for seconds: show that the step started. It
+  // stays started, as `executeStep` begins with the same call.
+  statusManager.initializeExecution(step)
+  try {
+    await checkTokenRequirements(
+      client,
+      step.action.fromAddress!,
+      chainId,
+      await getBatchRequirements({
+        client,
+        steps,
+        fromChain: await client.getChainById(chainId),
+        walletPaysGas,
+        oneByOne: true,
+      })
+    )
+  } catch (error: any) {
+    // Stopped during the check: this run must not write to the route.
+    if (!stepExecutor.allowExecution) {
+      return true
+    }
+    const action = statusManager.initializeAction({
+      step,
+      type: 'SWAP',
+      chainId,
+      status: 'STARTED',
+    })
+    const parsed = await parseEthereumErrors(error, step, action)
+    statusManager.updateAction(step, 'SWAP', 'FAILED', getFailure(parsed))
+    throw parsed
+  }
+  return !stepExecutor.allowExecution
 }
 
 /**

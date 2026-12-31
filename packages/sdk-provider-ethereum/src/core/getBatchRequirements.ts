@@ -10,12 +10,15 @@ import type { WalletPaysGas } from '../types.js'
 import { isZeroAddress } from '../utils/isZeroAddress.js'
 import { getStepApproval } from './canBatchSteps.js'
 import { getCheckBalanceOptions } from './tasks/helpers/getCheckBalanceOptions.js'
+import { getExtraNativeAmount } from './tasks/helpers/getExtraNativeAmount.js'
 
 type GetBatchRequirementsParams = {
   client: SDKClient
   steps: LiFiStepExtended[]
   fromChain: ExtendedChain
   walletPaysGas?: WalletPaysGas
+  /** The steps run one at a time, not in one bundle. */
+  oneByOne?: boolean
 }
 
 type TokenTotals = {
@@ -31,8 +34,8 @@ type TokenTotals = {
 const max = (a: bigint, b: bigint): bigint => (a > b ? a : b)
 
 /**
- * What the wallet must hold before `steps` run in one bundle. Expects steps
- * that `canBatchSteps` accepted.
+ * What the wallet must hold before `steps` run, in one bundle or one by one.
+ * Expects steps on one chain that all have their transaction.
  *
  * A route with several source tokens names each of them in a different place:
  * - An approve step and the step that spends the token can both carry the
@@ -43,15 +46,20 @@ const max = (a: bigint, b: bigint): bigint => (a > b ? a : b)
  *   `value` can also include the source amount and the fees of its step, so
  *   the larger of the two counts.
  *
- * What an earlier step of the bundle outputs is not needed up front, so later
- * steps that spend that token are left out. This can miss a shortfall, but it
- * never blocks a bundle that would succeed.
+ * What an earlier step outputs is not needed up front, so later steps that
+ * spend that token are left out. This can miss a shortfall, but it never
+ * blocks a bundle that would succeed.
+ *
+ * One by one, only the gas of the last step counts. Estimates are often higher
+ * than the real cost, so the sum could block a route that would succeed. Each
+ * step still checks its own gas before it runs.
  */
 export const getBatchRequirements = async ({
   client,
   steps,
   fromChain,
   walletPaysGas,
+  oneByOne = false,
 }: GetBatchRequirementsParams): Promise<TokenRequirement[]> => {
   const nativeAddress = fromChain.nativeToken.address.toLowerCase()
   const getKey = (address: string): string => {
@@ -84,32 +92,33 @@ export const getBatchRequirements = async ({
     const fromAmount = BigInt(step.action.fromAmount)
     const sourceKey = getKey(fromToken.address)
 
-    let nativeFees = 0n
     for (const fee of step.estimate.feeCosts ?? []) {
       // Included fees are already part of fromAmount.
       if (fee.included || fee.token.chainId !== fromChain.id) {
         continue
       }
-      const feeKey = getKey(fee.token.address)
-      if (produced.has(feeKey)) {
+      if (produced.has(getKey(fee.token.address))) {
         continue
       }
       getTotals(fee.token).fees += BigInt(fee.amount)
-      if (feeKey === zeroAddress) {
-        nativeFees += BigInt(fee.amount)
-      }
     }
 
     // As in `checkBalance`: on chains with non-standard native decimals the
-    // gas costs, and here `value` too, do not align with wallet balances.
+    // gas costs do not align with wallet balances.
     if (
+      (!oneByOne || index === steps.length - 1) &&
       balanceOptions[index]!.walletPaysGas !== false &&
       !fromChain.nonStandardNativeDecimals
     ) {
       for (const gas of step.estimate.gasCosts ?? []) {
-        if (gas.token.chainId === fromChain.id) {
-          getTotals(gas.token).gas += BigInt(gas.amount)
+        if (gas.token.chainId !== fromChain.id) {
+          continue
         }
+        // A bundle pays its gas up front, also in a token it outputs.
+        if (oneByOne && produced.has(getKey(gas.token.address))) {
+          continue
+        }
+        getTotals(gas.token).gas += BigInt(gas.amount)
       }
     }
 
@@ -123,18 +132,15 @@ export const getBatchRequirements = async ({
       getTotals(fromToken).spent += fromAmount
     }
     if (!produced.has(zeroAddress)) {
-      const nativeSource = isNativeSource ? fromAmount : 0n
-      const value = fromChain.nonStandardNativeDecimals
-        ? 0n
-        : BigInt(step.transactionRequest?.value ?? 0)
-      // The fees are counted above, so only the rest of `value` is added.
-      const spent = max(nativeSource, value - nativeFees)
+      const spent =
+        (isNativeSource ? fromAmount : 0n) +
+        getExtraNativeAmount(step, fromChain)
       if (spent > 0n) {
         getTotals(fromChain.nativeToken).spent += spent
       }
     }
 
-    // Nothing in the bundle spends the output of the last step.
+    // No later step spends the output of the last step.
     if (index < steps.length - 1) {
       produced.add(getKey(toToken.address))
     }

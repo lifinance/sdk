@@ -265,3 +265,24 @@ describe('EthereumCheckBalanceTask.getCheckBalanceOptions — walletPaysGas prov
     })
   })
 })
+
+describe('EthereumCheckBalanceTask.getCheckBalanceOptions — extra native amount', () => {
+  it('passes the native amount that only the transaction names', async () => {
+    vi.mocked(getAccountCode).mockResolvedValue('0x')
+    const step = buildStep()
+    Object.assign(step.action, {
+      fromToken: { address: FROM_ADDRESS, chainId: SOURCE_CHAIN },
+      fromAmount: '100',
+    })
+    step.transactionRequest = { value: '500' } as never
+    const context = buildContext(step)
+    Object.assign(context.fromChain, {
+      nativeToken: { address: '0x0000000000000000000000000000000000000000' },
+    })
+
+    expect(await task.exposed(context)).toEqual({
+      walletPaysGas: true,
+      extraNativeAmount: 500n,
+    })
+  })
+})
