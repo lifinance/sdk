@@ -83,7 +83,7 @@ export const request = async <T = Response>(
   } catch (error) {
     const retries = requestOptions.retries ?? 0
     if (retries > 0 && (error as HTTPError).status === 500) {
-      await sleep(500)
+      await sleep(500, { signal: requestOptions.signal ?? undefined })
       return request<T>(config, url, {
         ...requestOptions,
         retries: retries - 1,
