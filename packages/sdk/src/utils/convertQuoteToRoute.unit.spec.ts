@@ -53,4 +53,60 @@ describe('convertQuoteToRoute', () => {
 
     expect(() => convertQuoteToRoute(invalidQuote as any)).toThrow(SDKError)
   })
+
+  it('should sum numeric gasCosts amountUSD across all entries', () => {
+    const quoteWithGasCosts = {
+      ...validQuote,
+      estimate: {
+        ...validQuote.estimate,
+        gasCosts: [
+          { amountUSD: '1.25' },
+          { amountUSD: '2.5' },
+          { amountUSD: '0.25' },
+        ],
+      },
+    }
+
+    const route = convertQuoteToRoute(quoteWithGasCosts as any)
+
+    expect(route.gasCostUSD).toBe('4')
+  })
+
+  it('should ignore missing or non-numeric gasCosts amountUSD entries', () => {
+    const quoteWithMixedGasCosts = {
+      ...validQuote,
+      estimate: {
+        ...validQuote.estimate,
+        gasCosts: [
+          { amountUSD: undefined },
+          { amountUSD: 'invalid' },
+          { amountUSD: '1.5' },
+          { amountUSD: 'Infinity' },
+        ],
+      },
+    }
+
+    expect(convertQuoteToRoute(quoteWithMixedGasCosts as any).gasCostUSD).toBe(
+      '1.5'
+    )
+  })
+
+  it('should fall back to 0 when gasCosts are empty, missing, or non-numeric', () => {
+    expect(convertQuoteToRoute(validQuote as any).gasCostUSD).toBe('0')
+
+    const emptyGasCosts = {
+      ...validQuote,
+      estimate: { ...validQuote.estimate, gasCosts: [] },
+    }
+    expect(convertQuoteToRoute(emptyGasCosts as any).gasCostUSD).toBe('0')
+
+    const nonNumericGasCosts = {
+      ...validQuote,
+      estimate: {
+        ...validQuote.estimate,
+        gasCosts: [{ amountUSD: 'abc' }, { amountUSD: '' }],
+      },
+    }
+    expect(convertQuoteToRoute(nonNumericGasCosts as any).gasCostUSD).toBe('0')
+  })
 })

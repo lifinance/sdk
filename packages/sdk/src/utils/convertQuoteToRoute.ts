@@ -30,6 +30,20 @@ const parseNumber = (value: string | undefined): number => {
   return Number.isNaN(parsed) ? 0 : parsed
 }
 
+const sumGasCostUSD = (gasCosts?: LiFiStep['estimate']['gasCosts']): string => {
+  if (!gasCosts?.length) {
+    return '0'
+  }
+  const total = gasCosts.reduce((sum, cost) => {
+    const parsed = Number(cost.amountUSD)
+    if (!cost.amountUSD || !Number.isFinite(parsed)) {
+      return sum
+    }
+    return sum + parsed
+  }, 0)
+  return total ? total.toString() : '0'
+}
+
 const isZeroOutput = (
   toAmount: string,
   toAmountMin: string,
@@ -145,7 +159,7 @@ export const convertQuoteToRoute = (
     toAmountMin,
     toAmountUSD,
     toAddress: quote.action.toAddress || quote.action.fromAddress,
-    gasCostUSD: quote.estimate.gasCosts?.[0]?.amountUSD || '0',
+    gasCostUSD: sumGasCostUSD(quote.estimate.gasCosts),
     steps: [quote],
     insurance: { state: 'NOT_INSURABLE', feeAmountUsd: '0' },
   }
