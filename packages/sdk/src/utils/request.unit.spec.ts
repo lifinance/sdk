@@ -254,5 +254,34 @@ describe('request new', () => {
         expect(((e as SDKError).cause as HTTPError).status).toEqual(500)
       }
     })
+    it('should cancel the 500 retry delay immediately when the request signal aborts', async () => {
+      const url = `${client.config.apiUrl}/advanced/routes`
+      const controller = new AbortController()
+      let attempts = 0
+
+      server.use(
+        http.post(url, async () => {
+          attempts += 1
+          setTimeout(
+            () => controller.abort(new DOMException('Aborted', 'AbortError')),
+            10
+          )
+          return HttpResponse.json({ message: 'server error' }, { status: 500 })
+        })
+      )
+
+      const start = Date.now()
+      await expect(
+        request<{ message: string }>(client.config, url, {
+          method: 'POST',
+          retries: 1,
+          signal: controller.signal,
+        })
+      ).rejects.toThrow()
+      const elapsed = Date.now() - start
+
+      expect(attempts).toBe(1)
+      expect(elapsed).toBeLessThan(400)
+    })
   })
 })
