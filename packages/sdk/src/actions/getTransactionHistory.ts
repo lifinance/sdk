@@ -4,6 +4,7 @@ import type {
   TransactionAnalyticsResponse,
 } from '@lifi/types'
 import { ValidationError } from '../errors/errors.js'
+import { SDKError } from '../errors/SDKError.js'
 import type { SDKClient } from '../types/core.js'
 import { request } from '../utils/request.js'
 
@@ -26,7 +27,9 @@ export const getTransactionHistory = async (
   options?: RequestOptions
 ): Promise<TransactionAnalyticsResponse> => {
   if (!wallet) {
-    throw new ValidationError('Required parameter "wallet" is missing.')
+    throw new SDKError(
+      new ValidationError('Required parameter "wallet" is missing.')
+    )
   }
 
   const url = new URL(`${client.config.apiUrl}/analytics/transfers`)
@@ -38,11 +41,11 @@ export const getTransactionHistory = async (
     url.searchParams.append('status', status)
   }
 
-  if (fromTimestamp) {
+  if (fromTimestamp !== undefined) {
     url.searchParams.append('fromTimestamp', fromTimestamp.toString())
   }
 
-  if (toTimestamp) {
+  if (toTimestamp !== undefined) {
     url.searchParams.append('toTimestamp', toTimestamp.toString())
   }
 
