@@ -87,6 +87,31 @@ describe('getRelayedTransactionStatus', () => {
       expect(capturedOptions.signal).toBeInstanceOf(AbortSignal)
     })
 
+    it('should omit undefined and null query parameters', async () => {
+      let capturedUrl: URL | undefined
+      server.use(
+        http.get(
+          `${client.config.apiUrl}/relayer/status/0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef`,
+          async ({ request }) => {
+            capturedUrl = new URL(request.url)
+            return HttpResponse.json(mockSuccessResponse)
+          }
+        )
+      )
+
+      const request = createMockRelayStatusRequest({
+        fromChain: 1,
+        toChain: undefined,
+        bridge: null as unknown as string,
+      } as Partial<RelayStatusRequest>)
+
+      await getRelayedTransactionStatus(client, request)
+
+      expect(capturedUrl?.searchParams.get('fromChain')).toBe('1')
+      expect(capturedUrl?.searchParams.has('toChain')).toBe(false)
+      expect(capturedUrl?.searchParams.has('bridge')).toBe(false)
+    })
+
     it('should handle different task statuses', async () => {
       const pendingResponse = {
         ...mockSuccessResponse,
