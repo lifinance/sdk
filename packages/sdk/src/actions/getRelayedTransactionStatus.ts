@@ -33,9 +33,13 @@ export const getRelayedTransactionStatus = async (
   }
 
   const { taskId, ...otherParams } = params
-  const queryParams = new URLSearchParams(
-    otherParams as unknown as Record<string, string>
-  )
+  const filteredParams: Record<string, string> = {}
+  for (const [key, value] of Object.entries(otherParams)) {
+    if (value !== undefined && value !== null) {
+      filteredParams[key] = String(value)
+    }
+  }
+  const queryParams = new URLSearchParams(filteredParams)
 
   const decodedTaskId = decodeTaskId(taskId)
   // Temporary solution during the transition between status endpoints

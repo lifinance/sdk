@@ -56,12 +56,15 @@ export async function getStatus(
       )
     )
   }
-  const queryParams = new URLSearchParams(
-    params as unknown as Record<string, string>
-  )
+  const queryParams: Record<string, string> = {}
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null) {
+      queryParams[key] = String(value)
+    }
+  }
   return await request<StatusResponse | SmartDepositsStatusResponse>(
     client.config,
-    `${client.config.apiUrl}/status?${queryParams}`,
+    `${client.config.apiUrl}/status?${new URLSearchParams(queryParams)}`,
     {
       signal: options?.signal,
     }
